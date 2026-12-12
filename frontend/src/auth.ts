@@ -43,6 +43,17 @@ export async function signOut(): Promise<void> {
   }
 }
 
+let callbackOnce: Promise<unknown> | null = null;
+
+/**
+ * Finish the Cognito redirect exactly once. React runs effects twice in development
+ * (StrictMode); a second call would fail because the one-time sign-in state is used up.
+ */
+export function completeSignIn(): Promise<unknown> {
+  callbackOnce ??= userManager.signinRedirectCallback();
+  return callbackOnce;
+}
+
 export async function currentUser(): Promise<User | null> {
   const user = await userManager.getUser();
   return user && !user.expired ? user : null;

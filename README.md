@@ -15,18 +15,19 @@ shares one library called **The Snow Globe**.
 - Sign-in through **Amazon Cognito** (managed login, MFA, password recovery; invite-only).
   PictoHarbor never sees passwords.
 - Every user gets **My Library** (private) and membership in **The Snow Globe** (shared).
-- Upload up to 100 photos per batch (40 MB each). Files are checked to be real images;
+- Upload up to 100 photos per batch (40 MB each). Each file is checked to make sure it is a real image;
   rejected files are listed with a reason.
-- EXIF capture date and camera, SHA-256 duplicate detection per library.
+- Reads the EXIF capture date and camera, and detects duplicates (SHA-256) within each library.
 - AI description, category, tags, visible text, confidence and a suggested filename
   (stored with provider, model and prompt version).
 - Review: approve (rename the display name, file into a collection) or reject. Originals
   are never renamed or changed.
-- Search by filename, description, tags, visible text and category; filter by status,
-  category and collection.
+- Search by filename, description, tags, visible text and category. The web app filters by
+  status and collection; the API also filters by category.
 - Share your photos to The Snow Globe, or remove them again (your original is kept).
 - **Trash → Delete forever** to free storage. Nothing is ever deleted automatically.
-- Account deletion (`POST /api/me/delete`) removes everything the user uploaded.
+- Account deletion (`POST /api/me/delete`, API only for now) removes everything the user
+  uploaded. An admin then removes the person's login in Cognito (automated in Phase 5).
 
 ## Who can do what
 
@@ -37,7 +38,7 @@ shares one library called **The Snow Globe**.
 | Approve, reject, rename, retry AI | Owner | The photo's uploader, or a family admin |
 | Add to a collection | Owner | Every family member |
 | Move to Trash / delete forever | Owner | The photo's uploader, or a family admin |
-| Remove a shared photo from The Snow Globe | — | The person who shared it, or a family admin |
+| Remove a shared photo from The Snow Globe | — | The person who shared it, the photo's owner, or a family admin |
 
 Family admins are the members of the Cognito group `pictoharbor-admins`. Anything you
 aren't allowed to see is answered with "Not found", so photo IDs can't be guessed.
@@ -46,7 +47,7 @@ aren't allowed to see is answered with "Not found", so photo IDs can't be guesse
 
 Requirements: Docker Desktop, or Python 3.12+, Node 22 and PostgreSQL 16.
 
-1. Copy the settings files and fill in the Cognito dev pool IDs:
+1. Copy the settings files, then fill in the Cognito dev pool IDs (ask the project owner):
    ```bash
    cp .env.example .env
    cp frontend/.env.example frontend/.env.local
@@ -89,8 +90,15 @@ frontend/     React + TypeScript web app (Vite)
 tests/        Backend tests (run against real PostgreSQL)
 ```
 
-See [DATABASE.md](DATABASE.md) for the schema and migration rules and
-[CHANGELOG.md](CHANGELOG.md) for what changed in each phase.
+More documentation:
+
+- [DATABASE.md](DATABASE.md): schema, migrations, rollback, backup and restore
+- [CHANGELOG.md](CHANGELOG.md): what changed in each release
+- [CONTRIBUTING.md](CONTRIBUTING.md): how to propose changes
+- [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md): Contributor Covenant 3.0
+
+Dependabot (`.github/dependabot.yml`) opens weekly pull requests to keep Python, npm,
+GitHub Actions and Docker dependencies up to date.
 
 ## License
 

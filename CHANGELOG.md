@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.2.1 — Phase 2 review (2026-12-12)
+
+### Added
+- `CODE_OF_CONDUCT.md` (Contributor Covenant 3.0) with a private reporting address.
+- `CONTRIBUTING.md` (branches, checks, database changes, security reporting).
+- `.github/dependabot.yml`: weekly update pull requests for pip, npm, GitHub Actions and Docker.
+- Test that the sign-in callback runs only once.
+
+### Changed
+- CI uses the current releases of GitHub's actions: `checkout@v7`, `setup-python@v7`,
+  `setup-node@v7`.
+- `docker compose` no longer fails when `.env` or `frontend/.env.local` is missing.
+- README: corrected which filters the web app offers, who can remove a shared photo, and how
+  account deletion works today; links to the new documents.
+
+### Fixed
+- Signing in could fail during local development with a "no matching state" error, because
+  React runs start-up code twice in development and the Cognito redirect was processed twice.
+
 ## 0.2.0 — Phase 2: identity and database (2026-12-12)
 
 ### Added

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { Api, formatBytes } from "./api";
-import { authConfigured, CALLBACK_PATH, currentUser, signIn, signOut, userManager } from "./auth";
+import { authConfigured, CALLBACK_PATH, completeSignIn, currentUser, signIn, signOut } from "./auth";
 import { PhotoCard } from "./components/PhotoCard";
 import type { Asset, CollectionRef, Library, Me, Stats } from "./types";
 
@@ -30,7 +30,7 @@ export function App() {
     if (!authConfigured) return;
     const start = async () => {
       if (window.location.pathname === CALLBACK_PATH) {
-        await userManager.signinRedirectCallback();
+        await completeSignIn();
         window.history.replaceState({}, "", "/");
       }
       const user = await currentUser();
