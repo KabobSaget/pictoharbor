@@ -1,0 +1,48 @@
+# Changelog
+
+## 0.2.0 — Phase 2: identity and database (2026-12-12)
+
+### Added
+- Amazon Cognito sign-in. The API checks each access token's signature, issuer, app
+  client, token type and expiry; only RS256 tokens are accepted. Auth fails closed if
+  Cognito isn't configured.
+- Internal user accounts mapped from Cognito, created on first sign-in.
+- Private **My Library** for each person and the shared family library **The Snow Globe**.
+  Admin rights follow the Cognito group `pictoharbor-admins`.
+- PostgreSQL schema with Alembic baseline migration (16 tables, foreign keys, indexes,
+  per-library uniqueness) and seeded categories.
+- Per-library permissions on every endpoint; other people's photos return "Not found".
+- Share to / remove from The Snow Globe without copying or deleting the original.
+- Trash, restore, delete forever and empty Trash, with storage freed and reported.
+- Account deletion (`POST /api/me/delete`).
+- Audit log of uploads, reviews, shares, deletions and account changes.
+- AI results stored with provider, model and prompt version; failed runs are recorded.
+- Upload validation: real-image check, decompression-bomb limit, per-file rejection reasons.
+- Security headers, strict CORS, generic error responses.
+- New React + TypeScript web app with Cognito sign-in (PKCE), library switcher, review,
+  collections, search, Trash and sharing.
+- GitHub Actions CI: formatting, lint, strict type checks, tests against PostgreSQL,
+  frontend lint/type/test/build, dependency vulnerability scans.
+- `DATABASE.md` (schema, migrations, rollback, backup and restore).
+
+### Changed
+- `app/main.py` split into `api/`, `auth/`, `core/`, `db/` and `services/`.
+- Dependencies upgraded to current releases (fixes known Starlette and PyJWT advisories).
+- Duplicate detection is now per library instead of global.
+- The analysis screen refreshes only while a photo is being analyzed (was every 10 s).
+- The container runs as a non-root user and has a health check.
+
+### Fixed
+- Camera photos had no capture date: EXIF `DateTimeOriginal` was read from the wrong place.
+- HEIC/HEIF photos were reported as "configure OPENAI_API_KEY"; they now show
+  "Format not supported yet".
+- Skipped uploads (wrong type, empty, too large) were dropped silently.
+
+### Removed
+- The original single-page HTML UI (`app/static/index.html`), replaced by `frontend/`.
+- SQLite support.
+
+## 0.1.0 — MVP (Phases 1–4 web starter)
+
+Upload, EXIF, OpenAI analysis, filename suggestions, review, collections and search on
+SQLite and local disk.
