@@ -1,0 +1,49 @@
+name: Feature request
+description: Suggest an idea or improvement for PictoHarbor.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: Thanks for the idea! Please don't include private photos or personal details — issues are public.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What would this help with?
+      description: Describe the problem or the moment where you wished PictoHarbor did more.
+      placeholder: It's hard to find all the photos from one family trip…
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: Your idea
+      description: How would you like it to work?
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Which part of PictoHarbor?
+      options:
+        - Web app
+        - Photo review, collections or search
+        - Sharing or The Snow Globe
+        - NAS connector
+        - Something else
+    validations:
+      required: false
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Anything else you've considered?
+    validations:
+      required: false
+  - type: checkboxes
+    id: terms
+    attributes:
+      label: Code of Conduct
+      description: By submitting this issue, you agree to follow our [Code of Conduct](https://github.com/KabobSaget/pictoharbor/blob/main/CODE_OF_CONDUCT.md).
+      options:
+        - label: I agree to follow this project's Code of Conduct
+          required: true

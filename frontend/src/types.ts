@@ -1,0 +1,75 @@
+export type LibraryKind = "personal" | "family";
+
+export interface Library {
+  id: string;
+  name: string;
+  kind: LibraryKind;
+  role: "owner" | "admin" | "member";
+}
+
+export interface Me {
+  id: string;
+  email: string | null;
+  display_name: string | null;
+  is_admin: boolean;
+  libraries: Library[];
+}
+
+export interface CollectionRef {
+  id: string;
+  name: string;
+}
+
+export type AssetStatus =
+  | "queued"
+  | "ready_for_review"
+  | "needs_ai_setup"
+  | "analysis_error"
+  | "unsupported_format"
+  | "approved"
+  | "rejected";
+
+export interface Asset {
+  id: string;
+  library_id: string;
+  original_filename: string;
+  display_filename: string;
+  proposed_filename: string;
+  description: string | null;
+  category: string | null;
+  tags: string[];
+  visible_text: string | null;
+  confidence: number | null;
+  ai_model: string | null;
+  status: AssetStatus;
+  collections: CollectionRef[];
+  shared_into: string[];
+  is_mine: boolean;
+  can_edit: boolean;
+  captured_at: string | null;
+  camera: string | null;
+  width: number | null;
+  height: number | null;
+  file_size: number;
+  created_at: string;
+  trashed_at: string | null;
+}
+
+export interface Stats {
+  total: number;
+  pending: number;
+  approved: number;
+  storage_bytes: number;
+}
+
+export interface UploadItem {
+  filename: string;
+  id: string | null;
+  duplicate: boolean;
+  rejected: string | null;
+}
+
+export interface UploadResult {
+  accepted: number;
+  items: UploadItem[];
+}

@@ -1,0 +1,77 @@
+# Database
+
+PictoHarbor uses **PostgreSQL 16** with **SQLAlchemy 2.x** models (`app/db/models.py`) and
+**Alembic** migrations (`migrations/`). SQLite is not supported.
+
+## Tables (Phase 2)
+
+| Table | Holds |
+|---|---|
+| `users` | One row per Cognito user: internal UUID ↔ Cognito `sub`, email, admin flag, deletion time |
+| `libraries` | Personal libraries (one per user) and the single family library, The Snow Globe |
+| `library_members` | Who belongs to which library, with role `owner`, `admin` or `member` |
+| `assets` | Photos: owning library, uploader, original and display filenames, storage key, SHA-256, status, trash time |
+| `asset_metadata` | EXIF capture time, camera, dimensions, selected EXIF fields |
+| `ai_analyses` | Every AI run: provider, model, prompt version, description, tags, visible text, confidence, errors |
+| `categories` | The fixed category list (seeded by the baseline migration) |
+| `tags`, `asset_tags` | Per-library tags and which photos carry them (`ai` or `user`) |
+| `collections`, `collection_assets` | Per-library collections and their photos |
+| `library_shares` | Photos shared from a personal library into The Snow Globe |
+| `naming_presets` | Filename patterns per library (default `{date}_{subject}`) |
+| `filename_suggestions` | Suggested names per analysis |
+| `review_actions` | Every approve / reject, by whom |
+| `audit_events` | Security-relevant actions (never tokens or image data) |
+
+Upload sessions, background jobs, the transactional outbox, storage locations and NAS
+import tables arrive in Phases 3, 4 and 6 as new migrations.
+
+**Tenant isolation:** every photo, tag, collection and preset has a `library_id`. All
+queries go through `app/services/access.py`, which only returns rows from libraries the
+signed-in user belongs to. Duplicate detection is per library, so one person's upload
+never reveals what another person has.
+
+## Running migrations
+
+```bash
+alembic upgrade head          # apply all migrations
+alembic current               # show the applied revision
+alembic check                 # fail if models and migrations have drifted
+```
+
+Deployed environments run `alembic upgrade head` as a one-off task before the new API
+version starts (set up in Phase 5).
+
+## Writing a migration safely
+
+1. Change `app/db/models.py`.
+2. `alembic revision --autogenerate -m "short description"`, then **read and edit** the file.
+3. Prefer additive, backward-compatible steps: add nullable columns, backfill, then add
+   constraints in a later migration. Never rename or drop a column in the same release
+   that stops using it.
+4. Write a real `downgrade()` wherever practical. If a downgrade would lose data, say so
+   in the migration's docstring.
+5. Run `alembic upgrade head`, `alembic downgrade -1`, `alembic upgrade head` and the
+   test suite (the tests also check up/down and drift).
+
+## Rolling back
+
+- **Code only:** redeploy the previous image. Migrations are additive, so older code
+  keeps working against the newer schema.
+- **Schema:** `alembic downgrade <revision>`, only after a backup. Downgrading the
+  baseline (`0001`) drops every table.
+
+## Backup and restore
+
+- **Production (Phase 5):** Amazon RDS automated backups with point-in-time recovery
+  (7-day retention to start) plus a manual snapshot before every migration.
+- **Local:**
+  ```bash
+  pg_dump -Fc -d "$DATABASE_URL_PLAIN" -f pictoharbor.dump
+  pg_restore --clean --if-exists -d "$DATABASE_URL_PLAIN" pictoharbor.dump
+  ```
+  (`DATABASE_URL_PLAIN` is the URL without `+psycopg`, e.g. `postgresql://user:pass@host/db`.)
+- A restore drill (restore into a scratch database and run `alembic current` and the
+  smoke tests) is part of Phase 5.
+
+Photo files are not in the database. Their backup policy is set with S3 versioning and
+lifecycle rules in Phase 3.

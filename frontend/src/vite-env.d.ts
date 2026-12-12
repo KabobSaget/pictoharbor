@@ -1,0 +1,17 @@
+/// <reference types="vite/client" />
+
+interface ImportMetaEnv {
+  readonly VITE_COGNITO_AUTHORITY?: string;
+  readonly VITE_COGNITO_CLIENT_ID?: string;
+  readonly VITE_COGNITO_DOMAIN?: string;
+  readonly VITE_REDIRECT_URI?: string;
+  readonly VITE_LOGOUT_URI?: string;
+  readonly VITE_GISCUS_REPO?: string;
+  readonly VITE_GISCUS_REPO_ID?: string;
+  readonly VITE_GISCUS_CATEGORY?: string;
+  readonly VITE_GISCUS_CATEGORY_ID?: string;
+}
+
+interface ImportMeta {
+  readonly env: ImportMetaEnv;
+}
