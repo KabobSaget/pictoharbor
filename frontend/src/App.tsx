@@ -2,7 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { Api, formatBytes } from "./api";
 import { authConfigured, CALLBACK_PATH, completeSignIn, currentUser, signIn, signOut } from "./auth";
+import { Contact } from "./components/Contact";
 import { PhotoCard } from "./components/PhotoCard";
+import { useInstallPrompt } from "./pwa";
+import { navigate, usePath } from "./router";
 import type { Asset, CollectionRef, Library, Me, Stats } from "./types";
 
 type View = "photos" | "trash";
@@ -47,6 +50,13 @@ export function App() {
     });
   }, [api]);
 
+  const path = usePath();
+  if (path === "/contact")
+    return (
+      <Shell me={me ?? undefined}>
+        <Contact />
+      </Shell>
+    );
   if (phase === "loading") return <Shell>Loading…</Shell>;
   if (phase === "error") return <Shell>{error}</Shell>;
   if (phase === "signed-out" || !me)
@@ -64,22 +74,52 @@ export function App() {
   return <LibraryView api={api} me={me} />;
 }
 
-function Shell({ children, me }: { children: React.ReactNode; me?: Me }) {
+function NavLink({ to, children }: { to: string; children: React.ReactNode }) {
+  const path = usePath();
+  return (
+    <a
+      href={to}
+      className={`nav ${path === to ? "active" : ""}`}
+      aria-current={path === to ? "page" : undefined}
+      onClick={(e) => {
+        e.preventDefault();
+        navigate(to);
+      }}
+    >
+      {children}
+    </a>
+  );
+}
+
+export function Shell({ children, me }: { children: React.ReactNode; me?: Me }) {
+  const install = useInstallPrompt();
   return (
     <>
       <header className="top">
-        <div>
-          <div className="brand">▧ PictoHarbor</div>
-          <div className="sub">FAMILY PHOTO LIBRARY</div>
-        </div>
-        {me && (
-          <div className="row">
-            <span className="sub">{me.email ?? me.display_name}</span>
-            <button className="btn alt" onClick={() => void signOut()}>
-              Sign out
-            </button>
+        <div className="row">
+          <img className="logo" src="/icons/icon-192.png" alt="" width={40} height={40} />
+          <div>
+            <div className="brand">PictoHarbor</div>
+            <div className="sub">FAMILY PHOTO LIBRARY</div>
           </div>
-        )}
+        </div>
+        <nav className="row" aria-label="Main">
+          <NavLink to="/">Library</NavLink>
+          <NavLink to="/contact">Contact</NavLink>
+          {install && (
+            <button className="btn alt" onClick={() => void install()}>
+              Install app
+            </button>
+          )}
+          {me && (
+            <>
+              <span className="sub">{me.email ?? me.display_name}</span>
+              <button className="btn alt" onClick={() => void signOut()}>
+                Sign out
+              </button>
+            </>
+          )}
+        </nav>
       </header>
       <main className="wrap">{children}</main>
     </>

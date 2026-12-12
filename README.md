@@ -29,6 +29,26 @@ shares one library called **The Snow Globe**.
 - Account deletion (`POST /api/me/delete`, API only for now) removes everything the user
   uploaded. An admin then removes the person's login in Cognito (automated in Phase 5).
 
+## Installable app and contact page
+
+- **Install it like an app** on Android, iPhone, iPad and Windows: in Chrome or Edge choose
+  **Install app** in the PictoHarbor header (or the browser's install icon); on iPhone/iPad
+  use Safari's **Share → Add to Home Screen**. Installing needs HTTPS, so it works once the
+  site is published at `pictoharbor.pixelpeaktools.com` (Phase 5) or on `localhost`.
+- The app caches only its own screens and icons. Photos and API data are never stored offline.
+- **Contact page** (`/contact`, no sign-in needed): links to the GitHub issue forms, private
+  security reporting, and public comments through [giscus](https://giscus.app).
+  To switch comments on:
+  1. **On GitHub** (repo **Settings → General → Features**), tick **Discussions**.
+  2. **On GitHub**, install the [giscus app](https://github.com/apps/giscus) for
+     `KabobSaget/pictoharbor` only.
+  3. **On giscus.app**, enter `KabobSaget/pictoharbor`, pick the **Announcements** category,
+     and copy the `data-repo-id`, `data-category` and `data-category-id` values into
+     `frontend/.env.local` as `VITE_GISCUS_REPO_ID`, `VITE_GISCUS_CATEGORY` and
+     `VITE_GISCUS_CATEGORY_ID`.
+- **Issue forms** for bug reports and feature requests live in `.github/ISSUE_TEMPLATE/` and
+  appear on GitHub once this work is merged into `main`.
+
 ## Who can do what
 
 | Action | Private library | The Snow Globe |

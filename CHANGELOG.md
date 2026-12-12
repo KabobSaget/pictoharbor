@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.2.2 — Installable app, contact page, issue forms (2026-12-12)
+
+Built now; published with the back end in Phase 5.
+
+### Added
+- Installable web app: manifest, original PictoHarbor icons (standard and maskable), a
+  service worker that caches only the app's own files (never photos or API data), and an
+  **Install app** button when the browser offers installation.
+- Public **Contact** page with links to issue forms and private security reporting, and
+  optional giscus comments (switched on by three settings in `frontend/.env.local`).
+- Header navigation (Library, Contact) and the app icon in the header.
+- GitHub issue forms: bug report and feature request, with a privacy reminder and a
+  Code of Conduct agreement; blank issues turned off and a private security link added.
+- Tests for the manifest, service worker rules, contact page and navigation (18 frontend tests).
+
+### Changed
+- Links use the app's colour instead of the browser default.
+- On narrow screens the header stacks so navigation stays readable.
+
 ## 0.2.1 — Phase 2 review (2026-12-12)
 
 ### Added

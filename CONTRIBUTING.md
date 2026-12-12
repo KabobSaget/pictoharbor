@@ -3,6 +3,11 @@
 Thanks for helping. By taking part in this project you agree to follow the
 [Code of Conduct](CODE_OF_CONDUCT.md).
 
+## Reporting bugs and ideas
+
+Use the issue forms on GitHub (**Issues → New issue**): *Bug report* or *Feature request*.
+Never include private photos, passwords or personal details; issues are public.
+
 ## Branches and pull requests
 
 - `main` holds released code. Active work for the production upgrade goes into
