@@ -1,1 +1,0 @@
-{"root":["./src/App.tsx","./src/api.test.ts","./src/api.ts","./src/auth.test.ts","./src/auth.ts","./src/main.tsx","./src/types.ts","./src/vite-env.d.ts","./src/components/AuthImage.tsx","./src/components/PhotoCard.test.tsx","./src/components/PhotoCard.tsx","./vite.config.ts"],"version":"6.0.3"}
