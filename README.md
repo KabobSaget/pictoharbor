@@ -7,6 +7,19 @@ shares one library called **The Snow Globe**.
 > **Status: Production Foundation, Phase 5 of 6 (free self-hosted deployment).**
 > Runs on the family's Linux PC with free, open-source software; see [SELF_HOSTING.md](SELF_HOSTING.md).
 
+## Screenshots
+
+| Library (light) | Library (dark) |
+| --- | --- |
+| ![My Library in the light theme: sidebar, category chips and photos grouped by month](docs/screenshots/library-light.jpg) | ![My Library in the dark theme](docs/screenshots/library-dark.jpg) |
+
+| Photo viewer | Phone |
+| --- | --- |
+| ![Full-screen photo viewer with the Info panel open](docs/screenshots/photo-viewer.jpg) | ![My Library on a phone, with the bottom tab bar](docs/screenshots/phone.jpg) |
+
+Sample photos only: some are AI-generated, some are public domain, and some are the
+family's own. See [docs/screenshots/CREDITS.md](docs/screenshots/CREDITS.md).
+
 ## What works today
 
 - Sign-in through **Amazon Cognito** (managed login, MFA, password recovery; invite-only).
@@ -28,15 +41,16 @@ shares one library called **The Snow Globe**.
 - Photos are sorted into 14 everyday categories: People, Cats, Dogs, Other animals,
   Cars & vehicles, Nature, Places & travel, Parties & holidays, Sports & games, Food,
   Home & things, Art & crafts, Documents & screenshots, and Everything else.
-- A friendly, colorful design in the Pixel Peak Tools style, made to be easy for ages 8 to 80:
-  two big buttons switch between My Library and The Snow Globe, each library opens on picture
-  tiles for its categories, and every photo can be opened bigger. Text is at least 18 px,
-  buttons are at least 48 px tall, and the Snow Globe's falling snow stops for anyone whose
-  device asks for reduced motion.
+- A familiar photo-library layout like Apple Photos, Google Photos, Flickr and Lightroom:
+  a sidebar for My Library, The Snow Globe, albums, Review and Trash (a bottom tab bar on
+  phones); photos grouped by month in a justified grid that keeps each photo's shape;
+  category filter chips under the search box; and a full-screen viewer with an info panel,
+  arrow-key navigation and tags you can tap to search. Light and dark themes follow your
+  device, or pick one in the sidebar.
 - Review: approve (rename the display name, file into a collection) or reject. Originals
   are never renamed or changed.
-- Search by filename, description, tags, visible text and category. The web app also opens
-  photos by category, album, "Needs a look" (waiting for review) and Trash.
+- Search by filename, description, tags, visible text and category. The web app also filters
+  by category, album, Review (waiting for a decision) and Trash.
 - Share your photos to The Snow Globe, or remove them again (your original is kept).
 - **Trash → Delete forever** to free storage. Nothing is ever deleted automatically.
 - Account deletion (`POST /api/me/delete`, API only for now) removes everything the user

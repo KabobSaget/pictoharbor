@@ -7,15 +7,15 @@ import { type UploadDeps, UploadTask, xhrPutPart } from "../uploader";
 const PARALLEL_FILES = 2;
 
 const LABELS: Record<UploadTask["state"], string> = {
-  waiting: "Waiting its turn",
-  hashing: "Checking the file",
+  waiting: "Waiting",
+  hashing: "Checking",
   uploading: "Uploading",
   paused: "Paused",
-  finishing: "Almost done",
-  done: "Added!",
-  duplicate: "Already here, so skipped",
+  finishing: "Finishing",
+  done: "Uploaded",
+  duplicate: "Already in this library, skipped",
   cancelled: "Cancelled",
-  error: "Didn't upload",
+  error: "Upload failed",
 };
 
 interface Props {
@@ -87,13 +87,10 @@ export function UploadPanel({ api, library, onUploaded }: Props) {
           add(e.dataTransfer.files);
         }}
       >
-        <span className="drop-emoji" aria-hidden="true">
-          📸
-        </span>
-        <span className="drop-title">Choose photos to add to {name}</span>
+        <span className="drop-title">Upload photos to {name}</span>
         <span className="drop-hint">
-          Or drag them here. Up to {limits ? formatBytes(limits.max_bytes) : "100 MB"} each. Your originals are never
-          changed.
+          Drag photos here, or choose them from your device. Up to{" "}
+          {limits ? formatBytes(limits.max_bytes) : "100 MB"} each; originals are never changed.
         </span>
         <span className="btn big">Choose photos</span>
         <input
@@ -141,7 +138,7 @@ export function UploadPanel({ api, library, onUploaded }: Props) {
           ))}
         </ul>
       )}
-      {busy && <p className="hint">Keep this page open until your photos finish uploading.</p>}
+      {busy && <p className="hint">Keep this page open until uploads finish.</p>}
     </section>
   );
 }

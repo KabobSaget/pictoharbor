@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.7.0 — Photo-library look (2026-12-13)
+
+Replaces the playful 0.6.0 design with a calmer layout modeled on Apple Photos, Google Photos,
+Flickr and Lightroom.
+
+### Added
+- Sidebar with Libraries (My Library, The Snow Globe), Albums, Review (with a count) and
+  Trash; a bottom tab bar on phones.
+- Photos grouped by month ("July 2024") in a justified grid: rows line up and every photo keeps
+  its shape, as on Flickr.
+- Category filter chips under the search box (only categories that have photos, with counts).
+- Full-screen photo viewer: previous and next buttons, left and right arrow keys, and an Info
+  panel with the details, review, sharing and Trash actions. Tap a tag to find matching photos.
+- Light and dark themes: follow the device, or choose one in the sidebar (remembered on that
+  device).
+- "Show more photos" when a library has more than 120.
+- Tests: 37 frontend (justified grid sizing, month grouping, tag search, review controls).
+- Screenshots in the README (light, dark, photo viewer, phone) with realistic sample photos,
+  and `docs/screenshots/CREDITS.md` listing each photo's source and license.
+
+### Changed
+- Approve and Reject show only for photos that are waiting for a decision (or were rejected),
+  not for photos that are already approved.
+- Plainer, shorter wording in uploads and photo details.
+- System fonts (San Francisco, Segoe UI, Roboto) replace the bundled Fredoka and Nunito.
+- App version 0.7.0 (API and web app). No database or API changes.
+
+### Removed
+- The "What's inside" category tiles, emoji stickers, falling snow and painted stripe.
+- The `@fontsource/fredoka` and `@fontsource/nunito` packages.
+
 ## 0.6.1 — Email on the contact page (2026-12-13)
 
 ### Added

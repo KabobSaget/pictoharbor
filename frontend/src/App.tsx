@@ -1,24 +1,27 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { Api, formatBytes, type JobSummary } from "./api";
-import { categoryLook } from "./categories";
 import { authConfigured, CALLBACK_PATH, completeSignIn, currentUser, signIn, signOut } from "./auth";
 import { Contact } from "./components/Contact";
-import { PhotoCard } from "./components/PhotoCard";
+import { Icon } from "./components/Icon";
+import { PhotoViewer } from "./components/PhotoViewer";
 import { UploadPanel } from "./components/UploadPanel";
+import { aspectRatio, groupByMonth } from "./photos";
 import { useInstallPrompt } from "./pwa";
 import { navigate, usePath } from "./router";
+import { NEXT_THEME, THEME_LABEL, useTheme } from "./theme";
 import type { Asset, CategoryTile, CollectionRef, Library, Me, Stats } from "./types";
 
-/** Where you are inside a library: the category tiles, or one set of photos. */
-export type Place =
-  | { kind: "home" }
+/** Which photos are showing in the current library. */
+export type View =
   | { kind: "all" }
   | { kind: "category"; name: string }
   | { kind: "album"; id: string; name: string }
   | { kind: "review" }
   | { kind: "trash" }
   | { kind: "search"; q: string };
+
+const PAGE = 120;
 
 export function App() {
   const [phase, setPhase] = useState<"loading" | "signed-out" | "ready" | "error">(
@@ -61,13 +64,13 @@ export function App() {
   if (phase === "loading")
     return (
       <Shell>
-        <p className="loading">Opening the harbor…</p>
+        <p className="loading">Loading…</p>
       </Shell>
     );
   if (phase === "error")
     return (
       <Shell>
-        <p className="notice" role="alert">
+        <p className="notice error" role="alert">
           {error}
         </p>
       </Shell>
@@ -84,40 +87,23 @@ export function App() {
 function Welcome() {
   return (
     <section className="welcome">
-      <div className="welcome-text">
-        <h1>
-          Every family photo, <span className="swash">safe in one harbor</span>
-        </h1>
-        <p className="lead">
-          Keep your own pictures in <b>My Library</b>, and share the best ones in <b>The Snow Globe</b>, where the
-          whole Snow family can see them. PictoHarbor sorts them for you: people, cats, dogs, cars, nature and more.
-        </p>
-        <button className="btn big" onClick={() => void signIn()}>
-          Sign in
-        </button>
-        <p className="small-print">Use the email address your invitation was sent to.</p>
-      </div>
-      <SnowGlobeArt />
+      <img className="welcome-logo" src="/icons/icon-192.png" alt="" width={88} height={88} />
+      <h1>PictoHarbor</h1>
+      <p className="welcome-lead">The Snow family's photos, together in one place.</p>
+      <ul className="welcome-points">
+        <li>
+          <b>My Library</b> keeps your own photos private.
+        </li>
+        <li>
+          <b>The Snow Globe</b> is shared with the whole family.
+        </li>
+        <li>Photos are sorted and searchable automatically.</li>
+      </ul>
+      <button className="btn primary large" onClick={() => void signIn()}>
+        Sign in
+      </button>
+      <p className="welcome-note">PictoHarbor is invite-only. Use the email address your invitation was sent to.</p>
     </section>
-  );
-}
-
-/** A painted snow globe for the welcome screen (decoration only). */
-function SnowGlobeArt() {
-  return (
-    <svg className="globe-art" viewBox="0 0 240 240" aria-hidden="true">
-      <circle cx="120" cy="105" r="88" fill="var(--sky)" stroke="var(--blue)" strokeWidth="10" />
-      <path d="M48 140 Q120 110 192 140 L192 160 Q120 190 48 160 Z" fill="var(--paper)" />
-      <path d="M95 140 L120 92 L145 140 Z" fill="var(--teal)" />
-      <rect x="112" y="132" width="16" height="14" rx="3" fill="var(--coral)" />
-      <circle cx="80" cy="70" r="5" fill="var(--paper)" />
-      <circle cx="150" cy="55" r="4" fill="var(--paper)" />
-      <circle cx="165" cy="95" r="5" fill="var(--paper)" />
-      <circle cx="70" cy="110" r="3.5" fill="var(--paper)" />
-      <circle cx="118" cy="40" r="3.5" fill="var(--paper)" />
-      <path d="M58 188 H182 L170 220 H70 Z" fill="var(--coral)" />
-      <rect x="52" y="180" width="136" height="14" rx="7" fill="var(--gold)" />
-    </svg>
   );
 }
 
@@ -126,7 +112,7 @@ function NavLink({ to, children }: { to: string; children: React.ReactNode }) {
   return (
     <a
       href={to}
-      className={`nav ${path === to ? "active" : ""}`}
+      className={`toplink ${path === to ? "active" : ""}`}
       aria-current={path === to ? "page" : undefined}
       onClick={(e) => {
         e.preventDefault();
@@ -138,70 +124,91 @@ function NavLink({ to, children }: { to: string; children: React.ReactNode }) {
   );
 }
 
+/** Simple page frame for sign-in, errors and the contact page. */
 export function Shell({ children, me }: { children: React.ReactNode; me?: Me }) {
   const install = useInstallPrompt();
+  const [theme, setTheme] = useTheme();
   return (
-    <>
-      <header className="top">
+    <div className="page">
+      <header className="pagebar">
         <a
-          className="brand-link"
+          className="brand"
           href="/"
           onClick={(e) => {
             e.preventDefault();
             navigate("/");
           }}
         >
-          <img className="logo" src="/icons/icon-192.png" alt="" width={44} height={44} />
-          <span className="brand">PictoHarbor</span>
+          <img src="/icons/icon-192.png" alt="" width={32} height={32} />
+          PictoHarbor
         </a>
-        <nav className="top-nav" aria-label="Main">
+        <nav className="pagebar-links" aria-label="Main">
           <NavLink to="/">Photos</NavLink>
           <NavLink to="/contact">Contact</NavLink>
+          <button className="iconbtn" onClick={() => setTheme(NEXT_THEME[theme])} aria-label={THEME_LABEL[theme]} title={THEME_LABEL[theme]}>
+            <Icon name={theme === "dark" ? "moon" : theme === "light" ? "sun" : "contrast"} />
+          </button>
           {install && (
-            <button className="btn ghost" onClick={() => void install()}>
+            <button className="btn" onClick={() => void install()}>
               Install app
             </button>
           )}
           {me && (
-            <button className="btn ghost" onClick={() => void signOut()} title={me.email ?? undefined}>
+            <button className="btn" onClick={() => void signOut()}>
               Sign out
             </button>
           )}
         </nav>
       </header>
-      <svg className="paint-stripe" viewBox="0 0 1200 24" preserveAspectRatio="none" aria-hidden="true">
-        <path d="M0 10 C200 2 400 18 600 9 S1000 3 1200 11" stroke="var(--teal)" strokeWidth="7" fill="none" />
-        <path d="M0 16 C250 9 450 22 650 15 S1000 10 1200 17" stroke="var(--coral)" strokeWidth="6" fill="none" />
-      </svg>
-      <main className="wrap">{children}</main>
-    </>
+      <main className="page-main">{children}</main>
+    </div>
   );
 }
 
-function placeTitle(place: Place): string {
-  switch (place.kind) {
-    case "home":
-      return "";
+function viewTitle(view: View, libraryName: string): string {
+  switch (view.kind) {
     case "all":
-      return "All photos";
+      return libraryName;
     case "category":
-      return place.name;
     case "album":
-      return place.name;
+      return view.name;
     case "review":
-      return "Needs a look";
+      return "Review";
     case "trash":
       return "Trash";
     case "search":
-      return `Photos matching "${place.q}"`;
+      return `Results for "${view.q}"`;
   }
+}
+
+function SideItem({
+  icon,
+  label,
+  count,
+  active,
+  onClick,
+}: {
+  icon: Parameters<typeof Icon>[0]["name"];
+  label: string;
+  count?: number;
+  active: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button className={`sideitem ${active ? "active" : ""}`} aria-current={active ? "page" : undefined} onClick={onClick}>
+      <Icon name={icon} />
+      <span className="sideitem-label">{label}</span>
+      {count !== undefined && count > 0 && <span className="sideitem-count">{count}</span>}
+    </button>
+  );
 }
 
 function LibraryView({ api, me }: { api: Api; me: Me }) {
   const personal = me.libraries.find((l) => l.kind === "personal");
   const family = me.libraries.find((l) => l.kind === "family");
   const [library, setLibrary] = useState<Library | undefined>(personal ?? family);
-  const [place, setPlace] = useState<Place>({ kind: "home" });
+  const [view, setView] = useState<View>({ kind: "all" });
+  const [limit, setLimit] = useState(PAGE);
   const [assets, setAssets] = useState<Asset[]>([]);
   const [tiles, setTiles] = useState<CategoryTile[]>([]);
   const [stats, setStats] = useState<Stats | null>(null);
@@ -210,30 +217,32 @@ function LibraryView({ api, me }: { api: Api; me: Me }) {
   const [q, setQ] = useState("");
   const [message, setMessage] = useState<string | null>(null);
   const [showUpload, setShowUpload] = useState(false);
+  const [viewer, setViewer] = useState<number | null>(null);
+  const [theme, setTheme] = useTheme();
 
   const fetchData = useCallback(async () => {
     if (!library) return null;
-    const [t, s, cols, waiting] = await Promise.all([
+    const query =
+      view.kind === "category"
+        ? { category: view.name }
+        : view.kind === "album"
+          ? { collection_id: view.id }
+          : view.kind === "review"
+            ? { status: "ready_for_review" }
+            : view.kind === "trash"
+              ? { trashed: true }
+              : view.kind === "search"
+                ? { q: view.q }
+                : {};
+    const [t, s, cols, waiting, list] = await Promise.all([
       api.categoryTiles(library.id),
       api.stats(library.id),
       api.collections(library.id),
       api.assets(library.id, { status: "queued", limit: 1 }),
+      api.assets(library.id, { ...query, limit }),
     ]);
-    const query =
-      place.kind === "category"
-        ? { category: place.name }
-        : place.kind === "album"
-          ? { collection_id: place.id }
-          : place.kind === "review"
-            ? { status: "ready_for_review" }
-            : place.kind === "trash"
-              ? { trashed: true }
-              : place.kind === "search"
-                ? { q: place.q }
-                : {};
-    const list = place.kind === "home" ? [] : await api.assets(library.id, { ...query, limit: 200 });
     return { t, s, cols, processing: waiting.length > 0, list };
-  }, [api, library, place]);
+  }, [api, library, view, limit]);
 
   const load = useCallback(
     () =>
@@ -256,7 +265,7 @@ function LibraryView({ api, me }: { api: Api; me: Me }) {
     void load();
   }, [load]);
 
-  // Refresh every few seconds only while photos are still being sorted.
+  // Refresh every few seconds only while photos are still being processed.
   useEffect(() => {
     if (!processing) return;
     const timer = window.setInterval(() => void load(), 5000);
@@ -269,157 +278,272 @@ function LibraryView({ api, me }: { api: Api; me: Me }) {
     api.jobSummary().then(setJobSummary, () => setJobSummary(null));
   }, [api, me.is_admin, stats]);
 
+  const groups = useMemo(() => groupByMonth(assets), [assets]);
+  const chips = useMemo(() => tiles.filter((t) => t.count > 0), [tiles]);
+
   if (!library) return <Shell me={me}>No library found. Ask a family admin to invite you again.</Shell>;
 
-  const isFamily = library.kind === "family";
-  const libraryName = isFamily ? library.name : "My Library";
-  const go = (next: Place) => {
-    setPlace(next);
-    window.scrollTo({ top: 0, behavior: "smooth" });
+  const libraryName = library.kind === "family" ? library.name : "My Library";
+  const show = (next: View) => {
+    setView(next);
+    setLimit(PAGE);
+    setViewer(null);
+    if (next.kind !== "search") setQ("");
+    window.scrollTo({ top: 0 });
   };
   const switchTo = (l: Library) => {
     setLibrary(l);
-    setPlace({ kind: "home" });
-    setQ("");
     setShowUpload(false);
+    show({ kind: "all" });
   };
+  const browsing = view.kind === "all" || view.kind === "category";
+  const empty =
+    view.kind === "trash"
+      ? "Trash is empty."
+      : view.kind === "review"
+        ? "Nothing to review. You're all caught up."
+        : view.kind === "search"
+          ? "No photos match your search. Try another word."
+          : view.kind === "all"
+            ? "No photos yet. Choose Upload to add some."
+            : "No photos here yet.";
 
   return (
-    <Shell me={me}>
-      <nav className="doors" aria-label="Choose a library">
-        {[personal, family]
-          .filter((l): l is Library => Boolean(l))
-          .map((l) => (
-            <button
-              key={l.id}
-              className={`door ${l.kind} ${l.id === library.id ? "open" : ""}`}
-              aria-pressed={l.id === library.id}
-              onClick={() => switchTo(l)}
-            >
-              <span className="door-icon" aria-hidden="true">
-                {l.kind === "personal" ? "🏠" : "❄️"}
-              </span>
-              <span className="door-text">
-                <span className="door-name">{l.kind === "personal" ? "My Library" : l.name}</span>
-                <span className="door-hint">{l.kind === "personal" ? "Just for you" : "Shared with the family"}</span>
-              </span>
-            </button>
-          ))}
-      </nav>
-
-      <section className={`hero ${isFamily ? "family" : "personal"}`}>
-        {isFamily && <div className="snow" aria-hidden="true" />}
-        <div className="hero-text">
-          <h1>{libraryName}</h1>
-          <p className="lead">
-            {isFamily
-              ? "The whole family's photos, all shaken up together. Everyone in the family can see what's here."
-              : "Your own photos. Only you can see them, until you share one to The Snow Globe."}
-          </p>
+    <div className="app">
+      <aside className="sidebar" aria-label="Libraries and albums">
+        <div className="sidebar-brand">
+          <img src="/icons/icon-192.png" alt="" width={32} height={32} />
+          PictoHarbor
+        </div>
+        <nav className="sidebar-nav">
+          <p className="sidebar-heading">Libraries</p>
+          {personal && (
+            <SideItem
+              icon="photos"
+              label="My Library"
+              active={library.id === personal.id && view.kind !== "review" && view.kind !== "trash" && view.kind !== "album"}
+              onClick={() => switchTo(personal)}
+            />
+          )}
+          {family && (
+            <SideItem
+              icon="shared"
+              label={family.name}
+              active={library.id === family.id && view.kind !== "review" && view.kind !== "trash" && view.kind !== "album"}
+              onClick={() => switchTo(family)}
+            />
+          )}
+          {albums.length > 0 && (
+            <>
+              <p className="sidebar-heading">Albums in {libraryName}</p>
+              {albums.map((a) => (
+                <SideItem
+                  key={a.id}
+                  icon="album"
+                  label={a.name}
+                  active={view.kind === "album" && view.id === a.id}
+                  onClick={() => show({ kind: "album", id: a.id, name: a.name })}
+                />
+              ))}
+            </>
+          )}
+          <p className="sidebar-heading">Manage</p>
+          <SideItem
+            icon="review"
+            label="Review"
+            count={stats?.pending}
+            active={view.kind === "review"}
+            onClick={() => show({ kind: "review" })}
+          />
+          <SideItem icon="trash" label="Trash" active={view.kind === "trash"} onClick={() => show({ kind: "trash" })} />
+        </nav>
+        <div className="sidebar-foot">
           {stats && (
-            <p className="count-line">
-              {stats.total === 1 ? "1 photo" : `${stats.total} photos`}
-              {processing ? ", and more being sorted right now" : ""}
+            <p className="storage">
+              {library.kind === "family" ? "Uploaded here" : "Storage used"}: {formatBytes(stats.storage_bytes)}
             </p>
           )}
-        </div>
-        <div className="hero-actions">
-          <button className="btn big" aria-expanded={showUpload} onClick={() => setShowUpload((v) => !v)}>
-            {showUpload ? "Close" : "Add photos"}
+          <button className="sideitem" onClick={() => setTheme(NEXT_THEME[theme])}>
+            <Icon name={theme === "dark" ? "moon" : theme === "light" ? "sun" : "contrast"} />
+            <span className="sideitem-label">{THEME_LABEL[theme]}</span>
           </button>
+          <a
+            className="sideitem"
+            href="/contact"
+            onClick={(e) => {
+              e.preventDefault();
+              navigate("/contact");
+            }}
+          >
+            <Icon name="mail" />
+            <span className="sideitem-label">Contact</span>
+          </a>
+          <button className="sideitem" onClick={() => void signOut()} title={me.email ?? undefined}>
+            <Icon name="signout" />
+            <span className="sideitem-label">Sign out</span>
+          </button>
+        </div>
+      </aside>
+
+      <main className="main">
+        <header className="toolbar">
+          <div className="toolbar-title">
+            <h1>{viewTitle(view, libraryName)}</h1>
+            <p className="subtitle">
+              {view.kind === "all" && stats
+                ? `${stats.total.toLocaleString()} ${stats.total === 1 ? "photo" : "photos"}${processing ? ", some still processing" : ""}`
+                : `${assets.length.toLocaleString()} ${assets.length === 1 ? "photo" : "photos"}${view.kind === "all" ? "" : ` in ${libraryName}`}`}
+            </p>
+          </div>
           <form
-            className="search"
+            className="searchbox"
             role="search"
             onSubmit={(e) => {
               e.preventDefault();
               const text = q.trim();
-              go(text ? { kind: "search", q: text } : { kind: "home" });
+              show(text ? { kind: "search", q: text } : { kind: "all" });
             }}
           >
-            <label className="sr-only" htmlFor="search-box">
+            <Icon name="search" />
+            <label className="sr-only" htmlFor="search">
               Search {libraryName}
             </label>
             <input
-              id="search-box"
-              className="input"
-              placeholder="Find a photo: beach, birthday…"
+              id="search"
+              type="search"
+              placeholder="Search photos, tags, text…"
               value={q}
               maxLength={100}
               onChange={(e) => setQ(e.target.value)}
             />
-            <button className="btn" type="submit">
-              Search
-            </button>
           </form>
-        </div>
-      </section>
-
-      {showUpload && (
-        <UploadPanel key={library.id} api={api} library={library} onUploaded={() => void load()} />
-      )}
-
-      {message && (
-        <div className="notice" role="status">
-          <span>{message}</span>
-          <button className="btn ghost" onClick={() => setMessage(null)}>
-            OK
+          <button className="btn primary" aria-expanded={showUpload} onClick={() => setShowUpload((v) => !v)}>
+            <Icon name={showUpload ? "close" : "upload"} />
+            {showUpload ? "Close" : "Upload"}
           </button>
-        </div>
-      )}
+        </header>
 
-      {place.kind === "home" ? (
-        <>
-          <h2 className="section-title">What's inside</h2>
-          <div className="tiles">
-            <button className="tile special all" onClick={() => go({ kind: "all" })}>
-              <span className="tile-emoji" aria-hidden="true">
-                🖼️
-              </span>
-              <span className="tile-name">All photos</span>
-              <span className="tile-count">{stats ? stats.total : "…"}</span>
+        {browsing && chips.length > 0 && (
+          <div className="chips" role="toolbar" aria-label="Filter by category">
+            <button className={`chip ${view.kind === "all" ? "on" : ""}`} aria-pressed={view.kind === "all"} onClick={() => show({ kind: "all" })}>
+              All
             </button>
-            {tiles.map((tile) => (
-              <CategoryButton key={tile.name} tile={tile} onOpen={() => go({ kind: "category", name: tile.name })} />
-            ))}
+            {chips.map((c) => {
+              const on = view.kind === "category" && view.name === c.name;
+              return (
+                <button
+                  key={c.name}
+                  className={`chip ${on ? "on" : ""}`}
+                  aria-pressed={on}
+                  onClick={() => show(on ? { kind: "all" } : { kind: "category", name: c.name })}
+                >
+                  {c.name}
+                  <span className="chip-count">{c.count}</span>
+                </button>
+              );
+            })}
           </div>
-
-          {albums.length > 0 && (
-            <>
-              <h2 className="section-title">Albums</h2>
-              <div className="chips">
-                {albums.map((a) => (
-                  <button key={a.id} className="chip" onClick={() => go({ kind: "album", id: a.id, name: a.name })}>
-                    {a.name}
-                  </button>
-                ))}
-              </div>
-            </>
-          )}
-
-          <h2 className="section-title">Tidy up</h2>
+        )}
+        {!browsing && (
           <div className="chips">
-            <button className="chip" onClick={() => go({ kind: "review" })}>
-              👀 Needs a look{stats && stats.pending > 0 ? ` (${stats.pending})` : ""}
+            <button className="chip" onClick={() => show({ kind: "all" })}>
+              <Icon name="back" /> Back to {libraryName}
             </button>
-            <button className="chip" onClick={() => go({ kind: "trash" })}>
-              🗑️ Trash
-            </button>
-            {stats && (
-              <span className="chip quiet">
-                {isFamily ? "Uploaded here: " : "Space used: "}
-                {formatBytes(stats.storage_bytes)}
-              </span>
-            )}
           </div>
-        </>
-      ) : (
-        <PhotoShelf
+        )}
+
+        {showUpload && <UploadPanel key={library.id} api={api} library={library} onUploaded={() => void load()} />}
+
+        {message && (
+          <div className="notice" role="status">
+            <span>{message}</span>
+            <button className="btn" onClick={() => setMessage(null)}>
+              OK
+            </button>
+          </div>
+        )}
+
+        {view.kind === "trash" && assets.length > 0 && (
+          <div className="banner">
+            <span>Photos in Trash still use storage. Nothing is deleted unless you choose Delete forever.</span>
+            <button
+              className="btn danger"
+              onClick={() => {
+                if (!window.confirm(`Delete all ${assets.length} photos in Trash forever? This can't be undone.`)) return;
+                api
+                  .emptyTrash(library.id)
+                  .then((r) => {
+                    setMessage(`Deleted ${r.deleted} photos forever and freed ${formatBytes(r.bytes_freed)}.`);
+                    return load();
+                  })
+                  .catch((e: unknown) => setMessage(e instanceof Error ? e.message : "Couldn't empty Trash. Try again."));
+              }}
+            >
+              Empty Trash
+            </button>
+          </div>
+        )}
+        {view.kind === "review" && assets.length > 0 && (
+          <p className="banner">Open a photo to approve or change its suggested name and album, or reject the suggestion.</p>
+        )}
+
+        {groups.map((group) => (
+          <section key={group.label} className="month" aria-label={group.label}>
+            <h2 className="month-title">{group.label}</h2>
+            <div className="justified">
+              {group.items.map(({ asset, index }) => (
+                <Thumb key={asset.id} asset={asset} onOpen={() => setViewer(index)} />
+              ))}
+            </div>
+          </section>
+        ))}
+        {assets.length === 0 && <p className="empty">{empty}</p>}
+        {assets.length >= limit && (
+          <div className="more">
+            <button className="btn" onClick={() => setLimit((n) => n + PAGE)}>
+              Show more photos
+            </button>
+          </div>
+        )}
+
+        {jobSummary && <JobHealth summary={jobSummary} />}
+      </main>
+
+      <nav className="tabbar" aria-label="Libraries">
+        {personal && (
+          <button className={`tab ${library.id === personal.id && browsing ? "active" : ""}`} onClick={() => switchTo(personal)}>
+            <Icon name="photos" />
+            My Library
+          </button>
+        )}
+        {family && (
+          <button className={`tab ${library.id === family.id && browsing ? "active" : ""}`} onClick={() => switchTo(family)}>
+            <Icon name="shared" />
+            {family.name}
+          </button>
+        )}
+        <button className={`tab ${view.kind === "review" ? "active" : ""}`} onClick={() => show({ kind: "review" })}>
+          <Icon name="review" />
+          Review
+        </button>
+        <button className={`tab ${view.kind === "trash" ? "active" : ""}`} onClick={() => show({ kind: "trash" })}>
+          <Icon name="trash" />
+          Trash
+        </button>
+      </nav>
+
+      {viewer !== null && assets[viewer] && (
+        <PhotoViewer
           api={api}
-          place={place}
-          library={library}
-          family={family}
           assets={assets}
-          onBack={() => go({ kind: "home" })}
+          index={viewer}
+          library={library}
+          familyLibrary={family}
+          onIndex={setViewer}
+          onTag={(tag) => {
+            setQ(tag);
+            show({ kind: "search", q: tag });
+          }}
           onChanged={(m) => {
             if (m) setMessage(m);
             void load();
@@ -427,126 +551,35 @@ function LibraryView({ api, me }: { api: Api; me: Me }) {
           onError={setMessage}
         />
       )}
-
-      {jobSummary && <JobHealth summary={jobSummary} />}
-    </Shell>
+    </div>
   );
 }
 
-export function CategoryButton({ tile, onOpen }: { tile: CategoryTile; onOpen: () => void }) {
-  const look = categoryLook(tile.name);
-  const empty = tile.count === 0;
+const NOTE: Partial<Record<Asset["status"], string>> = {
+  queued: "Processing",
+  processing_failed: "Failed",
+  invalid_image: "Not an image",
+  ready_for_review: "Review",
+};
+
+/** One photo in the grid. Its width follows the photo's shape so every row lines up (Flickr-style). */
+export function Thumb({ asset, onOpen }: { asset: Asset; onOpen: () => void }) {
+  const ratio = aspectRatio(asset);
+  const note = NOTE[asset.status];
   return (
     <button
-      className={`tile ${empty ? "empty" : ""}`}
-      style={{ "--tile": look.color } as React.CSSProperties}
+      className="thumb"
+      style={{ "--r": ratio } as React.CSSProperties}
       onClick={onOpen}
-      aria-label={`${tile.name}: ${tile.count === 1 ? "1 photo" : `${tile.count} photos`}`}
+      aria-label={`Open ${asset.display_filename}${note ? ` (${note})` : ""}`}
     >
-      {tile.cover_url ? (
-        <img className="tile-cover" src={tile.cover_url} alt="" loading="lazy" />
+      {asset.thumbnail_url ? (
+        <img src={asset.thumbnail_url} alt="" loading="lazy" />
       ) : (
-        <span className="tile-emoji" aria-hidden="true">
-          {look.emoji}
-        </span>
+        <span className="thumb-empty">No preview</span>
       )}
-      {tile.cover_url && (
-        <span className="tile-sticker" aria-hidden="true">
-          {look.emoji}
-        </span>
-      )}
-      <span className="tile-name">{tile.name}</span>
-      <span className="tile-count">{tile.count}</span>
+      {note && <span className={`thumb-note ${asset.status}`}>{note}</span>}
     </button>
-  );
-}
-
-function PhotoShelf({
-  api,
-  place,
-  library,
-  family,
-  assets,
-  onBack,
-  onChanged,
-  onError,
-}: {
-  api: Api;
-  place: Place;
-  library: Library;
-  family: Library | undefined;
-  assets: Asset[];
-  onBack: () => void;
-  onChanged: (message?: string) => void;
-  onError: (message: string) => void;
-}) {
-  const look = place.kind === "category" ? categoryLook(place.name) : null;
-  const empty =
-    place.kind === "trash"
-      ? "Trash is empty."
-      : place.kind === "review"
-        ? "Nothing needs a look right now. Nice!"
-        : place.kind === "search"
-          ? "No photos match that. Try a different word."
-          : "No photos here yet. Press Add photos to put some in.";
-  return (
-    <section className="shelf">
-      <div className="shelf-head">
-        <button className="btn back" onClick={onBack}>
-          Back to all categories
-        </button>
-        <h2 className="shelf-title">
-          {look && (
-            <span aria-hidden="true" className="shelf-emoji">
-              {look.emoji}
-            </span>
-          )}
-          {placeTitle(place)}
-        </h2>
-        <span className="shelf-count">{assets.length === 1 ? "1 photo" : `${assets.length} photos`}</span>
-      </div>
-
-      {place.kind === "trash" && (
-        <div className="trash-bar">
-          <p>Photos in Trash still take up space. Nothing is deleted unless you choose Delete forever.</p>
-          {assets.length > 0 && (
-            <button
-              className="btn danger"
-              onClick={() => {
-                if (!window.confirm(`Delete all ${assets.length} photos in Trash forever? This can't be undone.`)) return;
-                api
-                  .emptyTrash(library.id)
-                  .then((r) => onChanged(`Deleted ${r.deleted} photos forever and freed ${formatBytes(r.bytes_freed)}.`))
-                  .catch((e: unknown) => onError(e instanceof Error ? e.message : "Couldn't empty Trash. Try again."));
-              }}
-            >
-              Empty Trash
-            </button>
-          )}
-        </div>
-      )}
-      {place.kind === "review" && assets.length > 0 && (
-        <p className="hint">
-          PictoHarbor suggested a name and a category for each photo. Press Approve to keep them, or Reject to say
-          no.
-        </p>
-      )}
-
-      <div className="grid">
-        {assets.map((asset) => (
-          <PhotoCard
-            key={`${asset.id}-${asset.status}-${asset.trashed_at ?? ""}`}
-            api={api}
-            asset={asset}
-            library={library}
-            familyLibrary={family}
-            onChanged={onChanged}
-            onError={onError}
-          />
-        ))}
-      </div>
-      {assets.length === 0 && <p className="empty-note">{empty}</p>}
-    </section>
   );
 }
 
@@ -556,7 +589,7 @@ function JobHealth({ summary }: { summary: JobSummary }) {
   const healthy = summary.counts.failed === 0 && deadLetters === 0 && summary.outbox_unsent === 0;
   return (
     <details className={`backstage ${healthy ? "ok" : "warn"}`}>
-      <summary>Behind the scenes (admins only): {healthy ? "all good" : "something needs attention"}</summary>
+      <summary>Background processing (admins only): {healthy ? "all good" : "needs attention"}</summary>
       <ul className="backstage-list">
         <li>Waiting: {summary.counts.queued}</li>
         <li>Working: {summary.counts.processing}</li>
