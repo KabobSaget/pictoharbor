@@ -1,6 +1,14 @@
 import { useEffect, useRef } from "react";
 
 const REPO = "KabobSaget/pictoharbor";
+
+// Public identifiers from giscus.app (they appear in every page that shows comments).
+// Environment variables can override them, for example to test against another repo.
+const GISCUS_DEFAULTS = {
+  repoId: "R_kgDOWRI8Tw",
+  category: "Announcements",
+  categoryId: "DIC_kwDOWRI8T84DNU9W",
+};
 const ISSUES = `https://github.com/${REPO}/issues/new/choose`;
 
 export interface GiscusConfig {
@@ -11,9 +19,12 @@ export interface GiscusConfig {
 }
 
 export function giscusConfig(env: ImportMetaEnv = import.meta.env): GiscusConfig | null {
+  if (env.VITE_GISCUS_DISABLED === "true") return null;
   const repo = env.VITE_GISCUS_REPO || REPO;
-  const { VITE_GISCUS_REPO_ID: repoId, VITE_GISCUS_CATEGORY: category, VITE_GISCUS_CATEGORY_ID: categoryId } = env;
-  return repoId && category && categoryId ? { repo, repoId, category, categoryId } : null;
+  const repoId = env.VITE_GISCUS_REPO_ID || GISCUS_DEFAULTS.repoId;
+  const category = env.VITE_GISCUS_CATEGORY || GISCUS_DEFAULTS.category;
+  const categoryId = env.VITE_GISCUS_CATEGORY_ID || GISCUS_DEFAULTS.categoryId;
+  return { repo, repoId, category, categoryId };
 }
 
 /** Public contact page (no sign-in needed). Comments are GitHub Discussions shown through giscus. */
@@ -32,12 +43,11 @@ export function Contact({ config = giscusConfig() }: { config?: GiscusConfig | n
       "data-repo-id": config.repoId,
       "data-category": config.category,
       "data-category-id": config.categoryId,
-      "data-mapping": "specific",
-      "data-term": "PictoHarbor contact",
-      "data-strict": "1",
+      "data-mapping": "pathname",
+      "data-strict": "0",
       "data-reactions-enabled": "1",
       "data-emit-metadata": "0",
-      "data-input-position": "top",
+      "data-input-position": "bottom",
       "data-theme": "light",
       "data-lang": "en",
       "data-loading": "lazy",

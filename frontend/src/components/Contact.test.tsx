@@ -22,16 +22,27 @@ describe("Contact page", () => {
     expect(document.querySelector('script[src="https://giscus.app/client.js"]')).toBeNull();
   });
 
-  it("loads giscus for one fixed discussion when configured", () => {
+  it("loads giscus when configured", () => {
     render(<Contact config={config} />);
     const script = document.querySelector('script[src="https://giscus.app/client.js"]');
     expect(script?.getAttribute("data-repo-id")).toBe("R_1");
     expect(script?.getAttribute("data-category-id")).toBe("DIC_1");
-    expect(script?.getAttribute("data-mapping")).toBe("specific");
+    expect(script?.getAttribute("data-mapping")).toBe("pathname");
+    expect(script?.getAttribute("data-input-position")).toBe("bottom");
+    expect(script?.getAttribute("data-theme")).toBe("light");
   });
 
-  it("needs all three giscus IDs before turning comments on", () => {
-    expect(giscusConfig({ VITE_GISCUS_REPO_ID: "R_1" } as ImportMetaEnv)).toBeNull();
+  it("uses the PictoHarbor repo's giscus IDs by default", () => {
+    expect(giscusConfig({} as ImportMetaEnv)).toEqual({
+      repo: "KabobSaget/pictoharbor",
+      repoId: "R_kgDOWRI8Tw",
+      category: "Announcements",
+      categoryId: "DIC_kwDOWRI8T84DNU9W",
+    });
+  });
+
+  it("lets settings override or turn off comments", () => {
+    expect(giscusConfig({ VITE_GISCUS_DISABLED: "true" } as ImportMetaEnv)).toBeNull();
     expect(
       giscusConfig({
         VITE_GISCUS_REPO_ID: "R_1",

@@ -19,8 +19,10 @@
 - Database migration 0002: `upload_sessions`, `upload_parts`, `storage_locations`.
 - Least-privilege IAM policy for the app roles (`app_access_policy`), ready for Phase 5.
 - Local S3 emulator (moto) in Docker Compose and `scripts/configure_local_bucket.py`.
+- Contact-page comments switched on: giscus connected to this repo's GitHub Discussions
+  (Announcements category), one discussion per page, light theme to match the app.
 - Tests: 74 backend tests (uploads, integrity, resume, isolation, thumbnails, bucket rules)
-  and 27 frontend tests; a real Chrome upload across origins was also checked.
+  and 28 frontend tests; a real Chrome upload across origins was also checked.
 
 ### Changed
 - Largest photo raised from 40 MB to 100 MB.
