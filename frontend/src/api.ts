@@ -1,4 +1,5 @@
-import type { Asset, CollectionRef, Me, Stats, UploadResult } from "./types";
+import type { Asset, CollectionRef, Me, Stats } from "./types";
+import type { PartLink, StartResponse } from "./uploader";
 
 export class ApiError extends Error {
   readonly status: number;
@@ -93,10 +94,40 @@ export class Api {
     return this.json<string[]>("/api/categories");
   }
 
-  upload(libraryId: string, files: File[]): Promise<UploadResult> {
-    const form = new FormData();
-    files.forEach((file) => form.append("files", file));
-    return this.json<UploadResult>(`/api/libraries/${libraryId}/assets`, { method: "POST", body: form });
+  uploadConfig(): Promise<{ part_size: number; max_bytes: number }> {
+    return this.json("/api/uploads/config");
+  }
+
+  async startUpload(libraryId: string, file: File, sha256: string, partChecksums: string[]): Promise<StartResponse> {
+    const response = await this.send(`/api/libraries/${libraryId}/uploads`, "POST", {
+      filename: file.name,
+      size: file.size,
+      sha256,
+      part_checksums: partChecksums,
+    });
+    return (await response.json()) as StartResponse;
+  }
+
+  uploadStatus(uploadId: string): Promise<{ status: string; uploaded_parts: number[] }> {
+    return this.json(`/api/uploads/${uploadId}`);
+  }
+
+  async refreshParts(uploadId: string, partNumbers: number[]): Promise<PartLink[]> {
+    const response = await this.send(`/api/uploads/${uploadId}/parts`, "POST", { part_numbers: partNumbers });
+    return ((await response.json()) as { parts: PartLink[] }).parts;
+  }
+
+  async completeUpload(uploadId: string): Promise<{ duplicate: boolean }> {
+    const response = await this.send(`/api/uploads/${uploadId}/complete`, "POST");
+    return (await response.json()) as { duplicate: boolean };
+  }
+
+  async cancelUpload(uploadId: string): Promise<void> {
+    await this.send(`/api/uploads/${uploadId}`, "DELETE");
+  }
+
+  originalUrl(assetId: string): Promise<{ url: string; expires_in: number }> {
+    return this.json(`/api/assets/${assetId}/original`);
   }
 
   async decide(assetId: string, action: "approve" | "reject", filename?: string, collection?: string): Promise<Asset> {
@@ -132,12 +163,6 @@ export class Api {
   async emptyTrash(libraryId: string): Promise<{ deleted: number; bytes_freed: number }> {
     const response = await this.send(`/api/libraries/${libraryId}/trash/empty`, "POST");
     return (await response.json()) as { deleted: number; bytes_freed: number };
-  }
-
-  /** Images need the Authorization header, so they are fetched and shown as object URLs. */
-  async imageUrl(assetId: string): Promise<string> {
-    const response = await this.request(`/api/assets/${assetId}/image`);
-    return URL.createObjectURL(await response.blob());
   }
 }
 

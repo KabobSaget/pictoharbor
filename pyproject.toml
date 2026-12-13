@@ -23,6 +23,10 @@ plugins = ["pydantic.mypy"]
 exclude = ["migrations/", "frontend/"]
 
 [[tool.mypy.overrides]]
+module = ["boto3", "boto3.*", "botocore", "botocore.*", "moto", "moto.*"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
 module = ["tests.*"]
 disallow_untyped_defs = false
 

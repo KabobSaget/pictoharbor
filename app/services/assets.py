@@ -1,8 +1,6 @@
 """Photo catalog operations: upload, listing/search, review, sharing, trash, delete."""
 
-import hashlib
 import uuid
-from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import PurePath
 from typing import Any
@@ -14,7 +12,6 @@ from sqlalchemy.orm import Session
 from app.db.models import (
     AIAnalysis,
     Asset,
-    AssetMetadata,
     AssetTag,
     Category,
     Collection,
@@ -24,85 +21,20 @@ from app.db.models import (
     LibraryMember,
     LibraryShare,
     ReviewAction,
+    StorageLocation,
     Tag,
     User,
 )
 from app.services.access import FORBIDDEN, NOT_FOUND, LibraryAccess, can_modify_asset
 from app.services.audit import record
-from app.services.media import IMAGE_EXTENSIONS, InvalidImage, inspect_image
-from app.services.storage import Storage, original_key
+from app.services.storage import S3Storage
 
 REVIEW_PENDING = ("queued", "ready_for_review", "needs_ai_setup", "analysis_error", "unsupported_format")
-
-
-@dataclass
-class UploadOutcome:
-    filename: str
-    asset_id: uuid.UUID | None = None
-    duplicate: bool = False
-    rejected_reason: str | None = None
 
 
 def clean_filename(name: str | None) -> str:
     base = PurePath((name or "photo.jpg").replace("\\", "/")).name.strip()
     return (base or "photo.jpg")[:255]
-
-
-def store_upload(
-    db: Session,
-    storage: Storage,
-    user: User,
-    access: LibraryAccess,
-    filename: str,
-    data: bytes,
-    *,
-    max_bytes: int,
-) -> UploadOutcome:
-    filename = clean_filename(filename)
-    extension = PurePath(filename).suffix.lower()
-    if extension not in IMAGE_EXTENSIONS:
-        return UploadOutcome(filename, rejected_reason="unsupported file type")
-    if not data:
-        return UploadOutcome(filename, rejected_reason="empty file")
-    if len(data) > max_bytes:
-        return UploadOutcome(filename, rejected_reason=f"larger than {max_bytes // (1024 * 1024)} MB")
-    try:
-        info = inspect_image(data, extension)
-    except InvalidImage:
-        return UploadOutcome(filename, rejected_reason="not a valid image")
-
-    digest = hashlib.sha256(data).hexdigest()
-    existing = db.scalar(select(Asset).where(Asset.library_id == access.library.id, Asset.sha256 == digest))
-    if existing is not None:
-        return UploadOutcome(filename, asset_id=existing.id, duplicate=True)
-
-    asset_id = uuid.uuid4()
-    key = original_key(access.library.id, asset_id, extension)
-    storage.put(key, data)
-    asset = Asset(
-        id=asset_id,
-        library_id=access.library.id,
-        uploaded_by=user.id,
-        original_filename=filename,
-        display_filename=filename,
-        storage_key=key,
-        mime_type=info.mime_type,
-        file_size=len(data),
-        sha256=digest,
-        status="queued",
-    )
-    asset.asset_metadata = AssetMetadata(
-        captured_at=info.captured_at,
-        camera_make=info.camera_make,
-        camera_model=info.camera_model,
-        width=info.width,
-        height=info.height,
-        exif=info.exif,
-    )
-    db.add(asset)
-    record(db, user.id, "asset.uploaded", library_id=access.library.id, target_type="asset", target_id=str(asset_id))
-    db.commit()
-    return UploadOutcome(filename, asset_id=asset_id)
 
 
 def _assets_in_library(library_id: uuid.UUID) -> Select[Asset]:
@@ -164,7 +96,28 @@ def list_assets(
     return list(db.scalars(query).unique())
 
 
-def serialize(db: Session, user: User, asset: Asset) -> dict[str, Any]:
+def _file_keys(db: Session, asset_ids: list[uuid.UUID]) -> list[str]:
+    keys = list(db.scalars(select(StorageLocation.key).where(StorageLocation.asset_id.in_(asset_ids))).all())
+    keys += list(db.scalars(select(Asset.storage_key).where(Asset.id.in_(asset_ids))).all())
+    return sorted(set(keys))
+
+
+def view_links(db: Session, storage: S3Storage, asset: Asset, ttl: int) -> dict[str, str | None]:
+    rows = db.execute(
+        select(StorageLocation.kind, StorageLocation.key).where(
+            StorageLocation.asset_id == asset.id, StorageLocation.kind.in_(["thumb", "large"])
+        )
+    ).all()
+    keys: dict[str, str] = {row[0]: row[1] for row in rows}
+    return {
+        "thumbnail_url": storage.presign_get(keys["thumb"], ttl) if "thumb" in keys else None,
+        "preview_url": storage.presign_get(keys["large"], ttl) if "large" in keys else None,
+    }
+
+
+def serialize(
+    db: Session, user: User, asset: Asset, storage: S3Storage | None = None, ttl: int = 300
+) -> dict[str, Any]:
     analysis = db.scalar(
         select(AIAnalysis)
         .where(AIAnalysis.asset_id == asset.id, AIAnalysis.status == "completed")
@@ -216,6 +169,7 @@ def serialize(db: Session, user: User, asset: Asset) -> dict[str, Any]:
         "file_size": asset.file_size,
         "created_at": asset.created_at.isoformat(),
         "trashed_at": asset.trashed_at.isoformat() if asset.trashed_at else None,
+        **(view_links(db, storage, asset, ttl) if storage else {"thumbnail_url": None, "preview_url": None}),
     }
 
 
@@ -307,11 +261,14 @@ def restore(db: Session, user: User, asset: Asset) -> None:
         db.commit()
 
 
-def delete_permanently(db: Session, storage: Storage, user: User, asset: Asset) -> int:
-    """Delete a photo the user has already moved to Trash. Frees its storage. Returns bytes freed."""
+def delete_permanently(db: Session, storage: S3Storage, user: User, asset: Asset) -> int:
+    """Delete a photo the user has already moved to Trash. Returns bytes freed.
+
+    S3 versioning keeps a hidden copy for the safety window (30 days), then removes it.
+    """
     if asset.trashed_at is None:
         raise FORBIDDEN
-    freed, key = asset.file_size, asset.storage_key
+    freed, keys = asset.file_size, _file_keys(db, [asset.id])
     record(
         db,
         user.id,
@@ -323,11 +280,11 @@ def delete_permanently(db: Session, storage: Storage, user: User, asset: Asset) 
     )
     db.delete(asset)
     db.commit()
-    storage.delete(key)  # after the commit, so a failed commit never loses the file
+    storage.delete_many(keys)  # after the commit, so a failed commit never loses a file
     return freed
 
 
-def empty_trash(db: Session, storage: Storage, user: User, access: LibraryAccess) -> tuple[int, int]:
+def empty_trash(db: Session, storage: S3Storage, user: User, access: LibraryAccess) -> tuple[int, int]:
     query = select(Asset).where(Asset.library_id == access.library.id, Asset.trashed_at.is_not(None))
     if not access.is_admin:
         query = query.where(Asset.uploaded_by == user.id)
@@ -349,20 +306,20 @@ def library_stats(db: Session, access: LibraryAccess) -> dict[str, int]:
     return {"total": total, "pending": pending, "approved": approved, "storage_bytes": int(owned_bytes)}
 
 
-def delete_account(db: Session, storage: Storage, user: User) -> int:
+def delete_account(db: Session, storage: S3Storage, user: User) -> int:
     """Delete everything the user uploaded (in every library) and their personal library.
 
     The Cognito login itself is removed by an admin in Cognito (automated in Phase 5).
     """
-    keys = list(db.scalars(select(Asset.storage_key).where(Asset.uploaded_by == user.id)).all())
+    asset_ids = list(db.scalars(select(Asset.id).where(Asset.uploaded_by == user.id)).all())
+    keys = _file_keys(db, asset_ids)
     db.execute(delete(Asset).where(Asset.uploaded_by == user.id))
     db.execute(delete(Library).where(Library.kind == "personal", Library.owner_user_id == user.id))
     db.execute(delete(LibraryMember).where(LibraryMember.user_id == user.id))
     user.deleted_at = datetime.now(UTC)
     user.email = None
     user.display_name = None
-    record(db, user.id, "user.deleted", details={"assets": len(keys)})
+    record(db, user.id, "user.deleted", details={"assets": len(asset_ids)})
     db.commit()
-    for key in keys:
-        storage.delete(key)
-    return len(keys)
+    storage.delete_many(keys)
+    return len(asset_ids)

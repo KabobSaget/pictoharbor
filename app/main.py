@@ -9,7 +9,7 @@ from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoin
 from starlette.responses import Response
 from starlette.types import ASGIApp
 
-from app.api.routes import assets, libraries, me
+from app.api.routes import assets, libraries, me, uploads
 from app.core.config import get_settings
 
 log = logging.getLogger("pictoharbor")
@@ -68,6 +68,7 @@ def create_app() -> FastAPI:
     app.include_router(me.router)
     app.include_router(libraries.router)
     app.include_router(assets.router)
+    app.include_router(uploads.router)
     return app
 
 

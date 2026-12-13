@@ -11,9 +11,8 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY alembic.ini .
 COPY migrations ./migrations
 COPY app ./app
+COPY scripts ./scripts
 
-RUN mkdir -p /srv/pictoharbor/data && chown -R app:app /srv/pictoharbor/data
-ENV DATA_DIR=/srv/pictoharbor/data
 USER app
 
 EXPOSE 8000

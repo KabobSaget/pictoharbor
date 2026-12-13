@@ -53,6 +53,8 @@ export interface Asset {
   file_size: number;
   created_at: string;
   trashed_at: string | null;
+  thumbnail_url: string | null;
+  preview_url: string | null;
 }
 
 export interface Stats {
@@ -60,16 +62,4 @@ export interface Stats {
   pending: number;
   approved: number;
   storage_bytes: number;
-}
-
-export interface UploadItem {
-  filename: string;
-  id: string | null;
-  duplicate: boolean;
-  rejected: string | null;
-}
-
-export interface UploadResult {
-  accepted: number;
-  items: UploadItem[];
 }

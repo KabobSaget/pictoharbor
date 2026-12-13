@@ -8,7 +8,6 @@ moves to the SQS workers.
 import base64
 import json
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Protocol
 
 from app.core.config import Settings
@@ -42,7 +41,7 @@ class AIProvider(Protocol):
     name: str
     model_id: str
 
-    def analyze(self, image_path: Path, mime_type: str) -> AnalysisResult: ...
+    def analyze(self, image: bytes, mime_type: str) -> AnalysisResult: ...
 
 
 def parse_result(payload: dict[str, object]) -> AnalysisResult:
@@ -69,10 +68,10 @@ class OpenAIProvider:
         self._api_key = api_key
         self.model_id = model_id
 
-    def analyze(self, image_path: Path, mime_type: str) -> AnalysisResult:
+    def analyze(self, image: bytes, mime_type: str) -> AnalysisResult:
         from openai import OpenAI
 
-        encoded = base64.b64encode(image_path.read_bytes()).decode("ascii")
+        encoded = base64.b64encode(image).decode("ascii")
         try:
             client = OpenAI(api_key=self._api_key)
             response = client.chat.completions.create(

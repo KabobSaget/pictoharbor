@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { Api, formatBytes } from "./api";
 import { authConfigured, CALLBACK_PATH, completeSignIn, currentUser, signIn, signOut } from "./auth";
 import { Contact } from "./components/Contact";
 import { PhotoCard } from "./components/PhotoCard";
+import { UploadPanel } from "./components/UploadPanel";
 import { useInstallPrompt } from "./pwa";
 import { navigate, usePath } from "./router";
 import type { Asset, CollectionRef, Library, Me, Stats } from "./types";
@@ -139,8 +140,6 @@ function LibraryView({ api, me }: { api: Api; me: Me }) {
   const [status, setStatus] = useState("");
   const [collectionId, setCollectionId] = useState("");
   const [message, setMessage] = useState<string | null>(null);
-  const [uploading, setUploading] = useState(false);
-  const fileInput = useRef<HTMLInputElement>(null);
 
   const fetchAll = useCallback(async () => {
     if (!library) return null;
@@ -181,30 +180,6 @@ function LibraryView({ api, me }: { api: Api; me: Me }) {
     const timer = window.setInterval(() => void load(), 5000);
     return () => window.clearInterval(timer);
   }, [analyzing, load]);
-
-  const upload = async (files: FileList | null) => {
-    if (!library || !files || files.length === 0) return;
-    if (files.length > 100) {
-      setMessage("Please upload no more than 100 photos at a time.");
-      return;
-    }
-    setUploading(true);
-    try {
-      const result = await api.upload(library.id, Array.from(files));
-      const rejected = result.items.filter((i) => i.rejected);
-      const dupes = result.items.filter((i) => i.duplicate).length;
-      const parts = [`${result.accepted} photo${result.accepted === 1 ? "" : "s"} added`];
-      if (dupes) parts.push(`${dupes} already in this library`);
-      if (rejected.length) parts.push(`skipped: ${rejected.map((r) => `${r.filename} (${r.rejected})`).join(", ")}`);
-      setMessage(parts.join(" · "));
-      await load();
-    } catch (e) {
-      setMessage(e instanceof Error ? e.message : "Upload failed.");
-    } finally {
-      setUploading(false);
-      if (fileInput.current) fileInput.current.value = "";
-    }
-  };
 
   if (!library) return <Shell me={me}>No library found.</Shell>;
 
@@ -247,36 +222,7 @@ function LibraryView({ api, me }: { api: Api; me: Me }) {
         </section>
       )}
 
-      <section className="panel">
-        <div className="row between">
-          <div>
-            <h2>Add photos to {library.kind === "personal" ? "My Library" : library.name}</h2>
-            <div className="muted">Up to 100 images per batch · 40 MB each · originals are never changed.</div>
-          </div>
-          <label className="btn" aria-disabled={uploading}>
-            {uploading ? "Uploading…" : "Choose photos"}
-            <input
-              ref={fileInput}
-              className="hidden"
-              type="file"
-              accept="image/*,.heic,.heif"
-              multiple
-              disabled={uploading}
-              onChange={(e) => void upload(e.target.files)}
-            />
-          </label>
-        </div>
-        <div
-          className="drop"
-          onDragOver={(e) => e.preventDefault()}
-          onDrop={(e) => {
-            e.preventDefault();
-            void upload(e.dataTransfer.files);
-          }}
-        >
-          <b>Drop photos here</b>
-        </div>
-      </section>
+      <UploadPanel key={library.id} api={api} library={library} onUploaded={() => void load()} />
 
       {message && (
         <div className="notice" role="status">

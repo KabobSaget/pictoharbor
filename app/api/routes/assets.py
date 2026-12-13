@@ -1,8 +1,7 @@
 import uuid
 from typing import Literal
 
-from fastapi import APIRouter, BackgroundTasks, Response
-from fastapi.responses import FileResponse
+from fastapi import APIRouter, BackgroundTasks
 from pydantic import BaseModel, Field
 from sqlalchemy.dialects.postgresql import insert
 
@@ -22,20 +21,16 @@ router = APIRouter(prefix="/api/assets", tags=["assets"])
 @router.get("/{asset_id}")
 def get_asset(asset_id: uuid.UUID, db: DB, user: CurrentUser) -> dict[str, object]:
     asset = access.get_visible_asset(db, user, asset_id, include_trashed=True)
-    return svc.serialize(db, user, asset)
+    return svc.serialize(db, user, asset, get_storage(), get_settings().view_url_ttl_seconds)
 
 
-@router.get("/{asset_id}/image")
-def image(asset_id: uuid.UUID, db: DB, user: CurrentUser) -> Response:
+@router.get("/{asset_id}/original")
+def original(asset_id: uuid.UUID, db: DB, user: CurrentUser) -> dict[str, object]:
+    """A 5-minute download link for the untouched original file."""
     asset = access.get_visible_asset(db, user, asset_id, include_trashed=True)
-    path = get_storage().path_for(asset.storage_key)
-    if not path.exists():
-        raise access.NOT_FOUND
-    return FileResponse(
-        path,
-        media_type=asset.mime_type or "application/octet-stream",
-        headers={"Cache-Control": "private, max-age=300"},
-    )
+    ttl = get_settings().view_url_ttl_seconds
+    url = get_storage().presign_get(asset.storage_key, ttl, download_name=asset.display_filename)
+    return {"url": url, "expires_in": ttl}
 
 
 class Decision(BaseModel):
@@ -48,7 +43,7 @@ class Decision(BaseModel):
 def decision(asset_id: uuid.UUID, body: Decision, db: DB, user: CurrentUser) -> dict[str, object]:
     asset = access.get_modifiable_asset(db, user, asset_id)
     svc.decide(db, user, asset, body.action, body.filename, body.collection)
-    return svc.serialize(db, user, asset)
+    return svc.serialize(db, user, asset, get_storage(), get_settings().view_url_ttl_seconds)
 
 
 @router.post("/{asset_id}/reanalyze", status_code=202)

@@ -1,7 +1,6 @@
 """Application settings, loaded from environment variables (and `.env` locally)."""
 
 from functools import lru_cache
-from pathlib import Path
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -14,8 +13,17 @@ class Settings(BaseSettings):
 
     database_url: str = "postgresql+psycopg://pictoharbor:pictoharbor@localhost:5432/pictoharbor"
 
-    # Local file storage for originals. Replaced by private S3 in Phase 3.
-    data_dir: Path = Path("./data")
+    # Private photo storage (Amazon S3). Locally, S3_ENDPOINT_URL points at the moto emulator.
+    aws_region: str = "us-west-2"
+    s3_bucket: str = "pictoharbor-local"
+    s3_endpoint_url: str = ""  # empty = real AWS
+    s3_public_endpoint_url: str = ""  # address browsers use for upload/view links (local only)
+    upload_part_size: int = 8 * 1024 * 1024
+    upload_url_ttl_seconds: int = 900  # 15 minutes
+    view_url_ttl_seconds: int = 300  # 5 minutes
+    upload_session_hours: int = 24
+    deleted_version_retention_days: int = 30
+    abandoned_upload_days: int = 3
 
     # Amazon Cognito (managed identity provider). IDs are identifiers, not secrets.
     cognito_region: str = "us-west-2"
@@ -33,7 +41,7 @@ class Settings(BaseSettings):
     openai_api_key: str = ""
     openai_vision_model: str = "gpt-4.1-mini"
 
-    max_upload_bytes: int = 40 * 1024 * 1024
+    max_upload_bytes: int = 100 * 1024 * 1024
     max_files_per_batch: int = 100
 
     @property
