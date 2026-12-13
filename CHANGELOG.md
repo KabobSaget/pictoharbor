@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.1 — Setup guide fixes (2026-12-12)
+
+### Changed
+- SELF_HOSTING.md: giscus needs no repository variables (its values are built in), and the
+  Pages workflow runs once `feature/production-foundation` is merged into `main`.
+
 ## 0.5.0 — Phase 5: free self-hosted deployment (2026-12-12)
 
 PictoHarbor now runs on the family's Linux PC with free, open-source software instead of paid
