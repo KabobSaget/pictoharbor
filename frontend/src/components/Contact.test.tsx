@@ -16,6 +16,19 @@ describe("Contact page", () => {
     expect(screen.getByRole("link", { name: "contributing guide" })).toBeTruthy();
   });
 
+  it("offers email for people without GitHub, including asking for an invitation", () => {
+    render(<Contact config={null} />);
+    const email = screen.getByRole("link", { name: "Email us" }).getAttribute("href") ?? "";
+    expect(email.startsWith("mailto:pictoharbor@pixelpeaktools.com?subject=")).toBe(true);
+    expect(decodeURIComponent(email)).toContain("PictoHarbor question");
+    const invite = screen.getByRole("link", { name: "Ask for an invitation" }).getAttribute("href") ?? "";
+    expect(decodeURIComponent(invite)).toContain("Please invite me to PictoHarbor.");
+    expect(screen.getByRole("link", { name: "pictoharbor@pixelpeaktools.com" }).getAttribute("href")).toBe(
+      "mailto:pictoharbor@pixelpeaktools.com",
+    );
+    expect(screen.getByRole("link", { name: "security@pixelpeaktools.com" })).toBeTruthy();
+  });
+
   it("says comments are off until giscus is configured", () => {
     render(<Contact config={null} />);
     expect(screen.getByRole("note").textContent).toContain("aren't switched on yet");

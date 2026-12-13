@@ -66,7 +66,9 @@ Garage differences are listed in [SELF_HOSTING.md](SELF_HOSTING.md).
   use Safari's **Share → Add to Home Screen**. Installing needs HTTPS, so it works once the
   site is published at `pictoharbor.pixelpeaktools.com` or on `localhost`.
 - The app caches only its own screens and icons. Photos and API data are never stored offline.
-- **Contact page** (`/contact`, no sign-in needed): links to the GitHub issue forms, private
+- **Contact page** (`/contact`, no sign-in needed): an **Email us** button and an **Ask for an
+  invitation** button (both go to pictoharbor@pixelpeaktools.com, so no GitHub account is needed),
+  then links to the GitHub issue forms, private
   security reporting, and public comments through [giscus](https://giscus.app), stored in
   this repo's GitHub Discussions (**Announcements** category). Discussions and the giscus app
   are on for `KabobSaget/pictoharbor`; the IDs are built in (see `frontend/.env.example` to

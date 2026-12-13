@@ -33,7 +33,7 @@ Every schema change needs an Alembic migration. Follow the rules in [DATABASE.md
 ## Security
 
 - Never commit secrets, tokens, `.env` files, private keys or real user photos.
-- Report security problems privately to **pixelpeaktools@gmail.com**, not in a public issue.
+- Report security problems privately to **security@pixelpeaktools.com**, not in a public issue.
 - Don't weaken authorization checks in `app/services/access.py` without tests that prove
   people still can't reach each other's photos.
 
