@@ -1,18 +1,15 @@
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, BackgroundTasks, File, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
 from app.auth.deps import DB, CurrentUser
 from app.core.config import get_settings
 from app.db.models import Category, Collection
-from app.db.session import get_sessionmaker
 from app.services import access
 from app.services import assets as svc
-from app.services.ai import get_provider
-from app.services.analysis import analyze_asset
 from app.services.storage import get_storage
 
 router = APIRouter(prefix="/api", tags=["libraries"])
@@ -61,41 +58,8 @@ def list_assets(
         limit=limit,
         offset=offset,
     )
-    return [svc.serialize(db, user, a) for a in items]
-
-
-@router.post("/libraries/{library_id}/assets")
-async def upload(
-    library_id: uuid.UUID,
-    background: BackgroundTasks,
-    db: DB,
-    user: CurrentUser,
-    files: list[UploadFile] = File(...),
-) -> dict[str, object]:
-    settings = get_settings()
-    lib = access.get_library(db, user, library_id)
-    if len(files) > settings.max_files_per_batch:
-        raise HTTPException(400, f"Maximum {settings.max_files_per_batch} photos per batch.")
-    storage = get_storage()
-    results = []
-    for upload_file in files:
-        data = await upload_file.read(settings.max_upload_bytes + 1)
-        outcome = svc.store_upload(
-            db, storage, user, lib, upload_file.filename or "", data, max_bytes=settings.max_upload_bytes
-        )
-        results.append(
-            {
-                "filename": outcome.filename,
-                "id": str(outcome.asset_id) if outcome.asset_id else None,
-                "duplicate": outcome.duplicate,
-                "rejected": outcome.rejected_reason,
-            }
-        )
-        if outcome.asset_id and not outcome.duplicate:
-            # Development only: replaced by SQS workers in Phase 4.
-            background.add_task(analyze_asset, outcome.asset_id, get_sessionmaker(), storage, get_provider(settings))
-    accepted = sum(1 for r in results if r["id"] and not r["duplicate"])
-    return {"accepted": accepted, "items": results}
+    storage, ttl = get_storage(), get_settings().view_url_ttl_seconds
+    return [svc.serialize(db, user, a, storage, ttl) for a in items]
 
 
 @router.get("/libraries/{library_id}/stats")

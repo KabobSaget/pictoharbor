@@ -35,13 +35,14 @@ function asset(overrides: Partial<Asset> = {}): Asset {
     file_size: 2048,
     created_at: "2026-12-12T00:00:00Z",
     trashed_at: null,
+    thumbnail_url: "https://s3.example/thumb.webp?sig=1",
+    preview_url: null,
     ...overrides,
   };
 }
 
 function renderCard(a: Asset, library: Library = personal) {
   const api = new Api(async () => "t");
-  vi.spyOn(api, "imageUrl").mockResolvedValue("blob:x");
   render(
     <PhotoCard api={api} asset={a} library={library} familyLibrary={family} onChanged={vi.fn()} onError={vi.fn()} />,
   );
@@ -54,6 +55,13 @@ describe("PhotoCard", () => {
     expect(screen.getByRole("button", { name: "Share to The Snow Globe" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Move to Trash" })).toBeTruthy();
     expect(screen.getByDisplayValue("2024-07-04_Red-Car.jpg")).toBeTruthy();
+    expect(screen.getByRole("img").getAttribute("src")).toBe("https://s3.example/thumb.webp?sig=1");
+    expect(screen.getByRole("button", { name: "Download original" })).toBeTruthy();
+  });
+
+  it("explains when a format has no preview yet", () => {
+    renderCard(asset({ thumbnail_url: null }));
+    expect(screen.getByText("No preview for this format yet")).toBeTruthy();
   });
 
   it("shows a family member's photo read-only", () => {

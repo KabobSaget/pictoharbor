@@ -1,4 +1,4 @@
-# Local development only. Free, no AWS resources: PostgreSQL + API + web app.
+# Local development only. Free, no AWS resources: PostgreSQL + S3 emulator + API + web app.
 services:
   db:
     image: postgres:16-alpine
@@ -15,6 +15,12 @@ services:
       interval: 5s
       retries: 10
 
+  s3:
+    # moto: free, open-source S3 emulator. Photos live in memory and vanish when it restarts.
+    image: motoserver/moto:5.2.7
+    ports:
+      - "127.0.0.1:5000:5000"
+
   api:
     build: .
     env_file:
@@ -23,14 +29,19 @@ services:
     environment:
       DATABASE_URL: postgresql+psycopg://pictoharbor:pictoharbor@db:5432/pictoharbor
       CORS_ALLOWED_ORIGINS: http://localhost:5173
-    command: sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000"
+      S3_ENDPOINT_URL: http://s3:5000
+      S3_PUBLIC_ENDPOINT_URL: http://localhost:5000
+      S3_BUCKET: pictoharbor-local
+      AWS_ACCESS_KEY_ID: local-only
+      AWS_SECRET_ACCESS_KEY: local-only
+    command: sh -c "python -m scripts.configure_local_bucket && alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000"
     ports:
       - "127.0.0.1:8000:8000"
-    volumes:
-      - ./data:/srv/pictoharbor/data
     depends_on:
       db:
         condition: service_healthy
+      s3:
+        condition: service_started
 
   web:
     image: node:22-alpine

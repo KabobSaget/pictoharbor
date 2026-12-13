@@ -84,3 +84,8 @@ h2 { font-size: 18px; margin: 0 0 8px; }
   .stats { grid-template-columns: 1fr 1fr; }
   .top { padding: 16px; flex-direction: column; align-items: flex-start; gap: 10px; }
 }
+.uploads { list-style: none; padding: 0; margin: 14px 0 0; display: grid; gap: 10px; }
+.upload { border: 1px solid #e2e7ec; border-radius: 10px; padding: 10px 12px; }
+.upload progress { width: 100%; height: 8px; margin: 6px 0; accent-color: #245d83; }
+.upload.error progress { accent-color: #8c3333; }
+.upload.done progress, .upload.duplicate progress { accent-color: #20744f; }

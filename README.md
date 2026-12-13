@@ -4,19 +4,19 @@ A private family photo library with AI descriptions, filename suggestions, revie
 approval, collections and search. Each person has a private library, and the family
 shares one library called **The Snow Globe**.
 
-> **Status: Production Foundation, Phase 2 of 6 (identity and database).**
-> Not ready for public hosting yet. Two development-only parts remain and are replaced
-> in later phases:
-> - Photos are stored on local disk (private Amazon S3 in Phase 3).
-> - AI analysis runs inside the API process (SQS workers with Amazon Bedrock in Phase 4).
+> **Status: Production Foundation, Phase 3 of 6 (private photo storage).**
+> Not ready for public hosting yet. Until Phase 4, thumbnails and AI analysis still run
+> inside the API process instead of dedicated SQS workers.
 
 ## What works today
 
 - Sign-in through **Amazon Cognito** (managed login, MFA, password recovery; invite-only).
   PictoHarbor never sees passwords.
 - Every user gets **My Library** (private) and membership in **The Snow Globe** (shared).
-- Upload up to 100 photos per batch (40 MB each). Each file is checked to make sure it is a real image;
-  rejected files are listed with a reason.
+- Resumable uploads straight from the browser to **private Amazon S3** (up to 100 MB per
+  photo): progress bars, pause and resume, automatic retries, and duplicates skipped before
+  uploading. Each file is checked with SHA-256 and confirmed to be a real image.
+- Thumbnails (400 px and 1,600 px WebP) for fast browsing; originals download on request.
 - Reads the EXIF capture date and camera, and detects duplicates (SHA-256) within each library.
 - AI description, category, tags, visible text, confidence and a suggested filename
   (stored with provider, model and prompt version).
@@ -28,6 +28,22 @@ shares one library called **The Snow Globe**.
 - **Trash → Delete forever** to free storage. Nothing is ever deleted automatically.
 - Account deletion (`POST /api/me/delete`, API only for now) removes everything the user
   uploaded. An admin then removes the person's login in Cognito (automated in Phase 5).
+
+## Photo storage
+
+| Rule | Setting |
+|---|---|
+| Public access | All four S3 Block Public Access settings on; no ACLs (bucket owner enforced) |
+| Encryption | SSE-S3 (AES-256) at rest; HTTPS-only bucket policy in AWS |
+| Access | Only the API/worker roles (`app/services/s3_setup.py: app_access_policy`); people get 15-minute upload links and 5-minute view links |
+| Originals | Never overwritten; S3 Intelligent-Tiering |
+| Thumbnails | S3 Standard (can be regenerated) |
+| Deleted photos | "Delete forever" removes the file; a hidden copy is kept 30 days, then removed |
+| Abandoned uploads | Removed after 3 days |
+| Largest photo | 100 MB |
+
+The same rules are applied to the local emulator by `python -m scripts.configure_local_bucket`
+(it refuses to run against real AWS) and will be written in Terraform in Phase 5.
 
 ## Installable app and contact page
 
@@ -77,6 +93,9 @@ Requirements: Docker Desktop, or Python 3.12+, Node 22 and PostgreSQL 16.
    docker compose up --build
    ```
 3. Open http://localhost:5173 and sign in.
+
+The local stack includes a free S3 emulator (moto) on port 5000. Photos you upload locally
+live only in memory and disappear when the emulator restarts.
 
 Without Docker:
 

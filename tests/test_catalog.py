@@ -1,6 +1,5 @@
 """Upload validation, AI analysis workflow, review/approval and search."""
 
-from pathlib import Path
 from typing import Any
 
 import pytest
@@ -8,11 +7,11 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 from app.api.routes import assets as asset_routes
-from app.api.routes import libraries as library_routes
+from app.api.routes import uploads as upload_routes
 from app.db.models import AIAnalysis, AuditEvent
 from app.db.session import get_sessionmaker
 from app.services.ai import AnalysisResult, ProviderError
-from tests.conftest import auth, jpeg_bytes, new_sub, personal_library, upload
+from tests.conftest import auth, jpeg_bytes, new_sub, personal_library, stored_keys, upload
 
 
 class FakeProvider:
@@ -31,9 +30,9 @@ class FakeProvider:
         self.fail = fail
         self.calls = 0
 
-    def analyze(self, image_path: Path, mime_type: str) -> AnalysisResult:
+    def analyze(self, image: bytes, mime_type: str) -> AnalysisResult:
         self.calls += 1
-        assert image_path.exists()
+        assert image[:2] == b"\xff\xd8"  # read from S3
         if self.fail:
             raise ProviderError("Timeout")
         return self.result
@@ -42,7 +41,7 @@ class FakeProvider:
 @pytest.fixture
 def provider(monkeypatch: pytest.MonkeyPatch) -> FakeProvider:
     fake = FakeProvider()
-    monkeypatch.setattr(library_routes, "get_provider", lambda settings: fake)
+    monkeypatch.setattr(upload_routes, "get_provider", lambda settings: fake)
     monkeypatch.setattr(asset_routes, "get_provider", lambda settings: fake)
     return fake
 
@@ -50,73 +49,25 @@ def provider(monkeypatch: pytest.MonkeyPatch) -> FakeProvider:
 # --- upload validation ---------------------------------------------------------------------
 
 
-def _post(client: TestClient, sub: str, lib: str, files: list[tuple[str, bytes]]) -> dict[str, Any]:
-    response = client.post(
-        f"/api/libraries/{lib}/assets",
-        headers=auth(sub),
-        files=[("files", (name, data, "image/jpeg")) for name, data in files],
-    )
-    assert response.status_code == 200, response.text
-    return dict(response.json())
-
-
-def test_upload_rejections_are_reported(client: TestClient, settings: Any, monkeypatch: pytest.MonkeyPatch) -> None:
-    sub = new_sub()
-    lib = personal_library(client, sub)
-    monkeypatch.setattr(settings, "max_upload_bytes", 4000)
-    body = _post(
-        client,
-        sub,
-        lib,
-        [
-            ("virus.exe", b"MZ..."),
-            ("fake.jpg", b"this is not an image"),
-            ("empty.jpg", b""),
-            ("huge.jpg", jpeg_bytes(size=(1200, 1200)) + b"\0" * 5000),
-            ("good.jpg", jpeg_bytes()),
-        ],
-    )
-    reasons = {item["filename"]: item["rejected"] for item in body["items"]}
-    assert reasons["virus.exe"] == "unsupported file type"
-    assert reasons["fake.jpg"] == "not a valid image"
-    assert reasons["empty.jpg"] == "empty file"
-    assert reasons["huge.jpg"].startswith("larger than")
-    assert reasons["good.jpg"] is None
-    assert body["accepted"] == 1
-
-
-def test_batch_limit(client: TestClient, settings: Any, monkeypatch: pytest.MonkeyPatch) -> None:
-    sub = new_sub()
-    lib = personal_library(client, sub)
-    monkeypatch.setattr(settings, "max_files_per_batch", 2)
-    response = client.post(
-        f"/api/libraries/{lib}/assets",
-        headers=auth(sub),
-        files=[("files", (f"{i}.jpg", jpeg_bytes(), "image/jpeg")) for i in range(3)],
-    )
-    assert response.status_code == 400
-
-
 def test_duplicates_are_per_library(client: TestClient) -> None:
     alice, bob = new_sub(), new_sub()
     lib_a, lib_b = personal_library(client, alice), personal_library(client, bob)
     data = jpeg_bytes("purple")
-    first = upload(client, alice, lib_a, data)["items"][0]
-    again = upload(client, alice, lib_a, data)["items"][0]
+    first = upload(client, alice, lib_a, data)
+    again = upload(client, alice, lib_a, data)
     assert again["duplicate"] is True and again["id"] == first["id"]
     # The same photo in someone else's library is not a duplicate, and reveals nothing.
-    other = upload(client, bob, lib_b, data)["items"][0]
+    other = upload(client, bob, lib_b, data)
     assert other["duplicate"] is False and other["id"] != first["id"]
 
 
-def test_path_in_filename_is_stripped(client: TestClient, tmp_storage: Path) -> None:
+def test_path_in_filename_is_stripped(client: TestClient, s3: Any) -> None:
     sub = new_sub()
     lib = personal_library(client, sub)
-    item = upload(client, sub, lib, jpeg_bytes(), name="../../etc/passwd.jpg")["items"][0]
+    item = upload(client, sub, lib, jpeg_bytes(), name="../../etc/passwd.jpg")
     assert item["filename"] == "passwd.jpg"
-    stored = list(tmp_storage.rglob("*.jpg"))
-    assert len(stored) == 1 and stored[0].is_relative_to(tmp_storage)
-    assert stored[0].name == f"{item['id']}.jpg"
+    # Storage keys are built by the server from IDs, never from the filename.
+    assert f"originals/{lib}/{item['id']}.jpg" in stored_keys(s3)
 
 
 def test_exif_capture_date_and_camera_are_read(client: TestClient) -> None:
@@ -169,7 +120,7 @@ def test_failed_analysis_is_recorded_and_can_be_retried(client: TestClient, prov
     sub = new_sub()
     lib = personal_library(client, sub)
     provider.fail = True
-    photo = upload(client, sub, lib, jpeg_bytes())["items"][0]["id"]
+    photo = upload(client, sub, lib, jpeg_bytes())["id"]
     assert client.get(f"/api/assets/{photo}", headers=auth(sub)).json()["status"] == "analysis_error"
     with get_sessionmaker()() as db:
         assert db.scalars(select(AIAnalysis.error_message)).one() == "Timeout"
@@ -185,7 +136,7 @@ def test_failed_analysis_is_recorded_and_can_be_retried(client: TestClient, prov
 def test_approve_renames_display_and_files_into_collection(client: TestClient, provider: FakeProvider) -> None:
     sub = new_sub()
     lib = personal_library(client, sub)
-    photo = upload(client, sub, lib, jpeg_bytes())["items"][0]["id"]
+    photo = upload(client, sub, lib, jpeg_bytes())["id"]
     body = client.post(
         f"/api/assets/{photo}/decision",
         headers=auth(sub),
@@ -202,7 +153,7 @@ def test_approve_renames_display_and_files_into_collection(client: TestClient, p
 def test_approve_defaults_to_suggestion_and_category(client: TestClient, provider: FakeProvider) -> None:
     sub = new_sub()
     lib = personal_library(client, sub)
-    photo = upload(client, sub, lib, jpeg_bytes(taken="2023:01:02 03:04:05"))["items"][0]["id"]
+    photo = upload(client, sub, lib, jpeg_bytes(taken="2023:01:02 03:04:05"))["id"]
     body = client.post(f"/api/assets/{photo}/decision", headers=auth(sub), json={"action": "approve"}).json()
     assert body["display_filename"] == "2023-01-02_Red-Car.jpg"
     assert [c["name"] for c in body["collections"]] == ["Vehicles & Motorsports"]
@@ -211,7 +162,7 @@ def test_approve_defaults_to_suggestion_and_category(client: TestClient, provide
 def test_reject_and_invalid_action(client: TestClient, provider: FakeProvider) -> None:
     sub = new_sub()
     lib = personal_library(client, sub)
-    photo = upload(client, sub, lib, jpeg_bytes())["items"][0]["id"]
+    photo = upload(client, sub, lib, jpeg_bytes())["id"]
     assert client.post(f"/api/assets/{photo}/decision", headers=auth(sub), json={"action": "delete"}).status_code == 422
     assert (
         client.post(f"/api/assets/{photo}/decision", headers=auth(sub), json={"action": "reject"}).json()["status"]

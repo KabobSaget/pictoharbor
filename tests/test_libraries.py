@@ -1,14 +1,25 @@
 """Library isolation, The Snow Globe sharing rules, trash and permanent delete."""
 
-from pathlib import Path
+from typing import Any
 
+import httpx
 from fastapi.testclient import TestClient
 
-from tests.conftest import auth, family_library, jpeg_bytes, new_sub, personal_library, upload
+from tests.conftest import (
+    TEST_BUCKET,
+    auth,
+    family_library,
+    jpeg_bytes,
+    new_sub,
+    personal_library,
+    start_upload,
+    stored_keys,
+    upload,
+)
 
 
 def _photo(client: TestClient, sub: str, library_id: str, color: str = "red") -> str:
-    item = upload(client, sub, library_id, jpeg_bytes(color))["items"][0]
+    item = upload(client, sub, library_id, jpeg_bytes(color))
     assert item["id"], item
     return str(item["id"])
 
@@ -27,15 +38,12 @@ def test_private_library_is_invisible_to_others(client: TestClient) -> None:
     assert client.get(f"/api/libraries/{lib_a}/stats", headers=bob_h).status_code == 404
     assert client.get(f"/api/libraries/{lib_a}/collections", headers=bob_h).status_code == 404
     assert client.get(f"/api/assets/{photo}", headers=bob_h).status_code == 404
-    assert client.get(f"/api/assets/{photo}/image", headers=bob_h).status_code == 404
+    assert client.get(f"/api/assets/{photo}/original", headers=bob_h).status_code == 404
     assert client.post(f"/api/assets/{photo}/decision", headers=bob_h, json={"action": "approve"}).status_code == 404
     assert client.post(f"/api/assets/{photo}/trash", headers=bob_h).status_code == 404
     assert client.delete(f"/api/assets/{photo}", headers=bob_h).status_code == 404
     # Bob cannot upload into Alice's library either.
-    response = client.post(
-        f"/api/libraries/{lib_a}/assets", headers=bob_h, files=[("files", ("x.jpg", jpeg_bytes(), "image/jpeg"))]
-    )
-    assert response.status_code == 404
+    assert start_upload(client, bob, lib_a, jpeg_bytes()).status_code == 404
 
 
 def test_unknown_ids_look_the_same_as_forbidden_ones(client: TestClient) -> None:
@@ -53,9 +61,13 @@ def test_owner_sees_their_own_photo(client: TestClient) -> None:
     listed = client.get(f"/api/libraries/{lib}/assets", headers=auth(alice)).json()
     assert [a["id"] for a in listed] == [photo]
     assert listed[0]["is_mine"] and listed[0]["can_edit"]
-    image = client.get(f"/api/assets/{photo}/image", headers=auth(alice))
-    assert image.status_code == 200
-    assert image.headers["content-type"] == "image/jpeg"
+    link = client.get(f"/api/assets/{photo}/original", headers=auth(alice)).json()
+    downloaded = httpx.get(link["url"])
+    assert downloaded.status_code == 200
+    assert downloaded.content[:2] == b"\xff\xd8"  # JPEG
+    assert link["expires_in"] == 300
+    thumb = httpx.get(listed[0]["thumbnail_url"])
+    assert thumb.status_code == 200 and thumb.content[:4] == b"RIFF"  # WebP
 
 
 # --- The Snow Globe (shared family library) ------------------------------------------------
@@ -73,7 +85,7 @@ def test_share_to_snow_globe_and_unshare(client: TestClient) -> None:
     seen = client.get(f"/api/libraries/{family}/assets", headers=auth(bob)).json()
     assert [a["id"] for a in seen] == [photo]
     assert seen[0]["is_mine"] is False and seen[0]["can_edit"] is False
-    assert client.get(f"/api/assets/{photo}/image", headers=auth(bob)).status_code == 200
+    assert client.get(f"/api/assets/{photo}/original", headers=auth(bob)).status_code == 200
 
     # Bob may look, but not change, trash or re-share Alice's photo.
     assert client.post(f"/api/assets/{photo}/decision", headers=auth(bob), json={"action": "reject"}).status_code == 403
@@ -139,13 +151,13 @@ def test_cannot_add_private_photo_to_family_collection_without_sharing(client: T
 # --- trash and permanent delete ------------------------------------------------------------
 
 
-def test_trash_restore_and_permanent_delete_frees_storage(client: TestClient, tmp_storage: Path) -> None:
+def test_trash_restore_and_permanent_delete_frees_storage(client: TestClient, s3: Any) -> None:
     alice = new_sub()
     lib = personal_library(client, alice)
     h = auth(alice)
     photo = _photo(client, alice, lib)
-    files = list(tmp_storage.rglob("*.jpg"))
-    assert len(files) == 1
+    files = stored_keys(s3)
+    assert len(files) == 3  # original + two thumbnails
 
     # Must go to Trash before it can be deleted for good.
     assert client.delete(f"/api/assets/{photo}", headers=h).status_code == 403
@@ -161,11 +173,14 @@ def test_trash_restore_and_permanent_delete_frees_storage(client: TestClient, tm
     response = client.delete(f"/api/assets/{photo}", headers=h)
     assert response.status_code == 200
     assert response.json()["bytes_freed"] > 0
-    assert not files[0].exists()
+    assert stored_keys(s3) == []
+    # Versioning keeps hidden safety copies until the 30-day lifecycle rule removes them.
+    versions = s3.list_object_versions(Bucket=TEST_BUCKET).get("Versions", [])
+    assert sorted(v["Key"] for v in versions) == files
     assert client.get(f"/api/libraries/{lib}/stats", headers=h).json()["storage_bytes"] == 0
 
 
-def test_empty_trash_only_touches_own_photos(client: TestClient, tmp_storage: Path) -> None:
+def test_empty_trash_only_touches_own_photos(client: TestClient) -> None:
     alice, bob = new_sub(), new_sub()
     family = family_library(client, alice)
     family_library(client, bob)
@@ -197,7 +212,7 @@ def test_trashed_shared_photo_disappears_from_snow_globe(client: TestClient) -> 
 # --- account deletion ----------------------------------------------------------------------
 
 
-def test_account_deletion_removes_photos_and_blocks_access(client: TestClient, tmp_storage: Path) -> None:
+def test_account_deletion_removes_photos_and_blocks_access(client: TestClient, s3: Any) -> None:
     alice, bob = new_sub(), new_sub()
     lib = personal_library(client, alice)
     family = family_library(client, bob)
@@ -208,6 +223,6 @@ def test_account_deletion_removes_photos_and_blocks_access(client: TestClient, t
     assert client.post("/api/me/delete", headers=auth(alice), json={"confirm": "yes"}).status_code == 400
     response = client.post("/api/me/delete", headers=auth(alice), json={"confirm": "DELETE MY ACCOUNT"})
     assert response.json() == {"deleted_photos": 2}
-    assert len(list(tmp_storage.rglob("*.jpg"))) == 1
+    assert [k for k in stored_keys(s3) if k.startswith("originals/")] == [f"originals/{family}/{keep}.jpg"]
     assert client.get("/api/me", headers=auth(alice)).status_code == 403
     assert [a["id"] for a in client.get(f"/api/libraries/{family}/assets", headers=auth(bob)).json()] == [keep]

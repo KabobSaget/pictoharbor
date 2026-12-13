@@ -3,7 +3,7 @@
 PictoHarbor uses **PostgreSQL 16** with **SQLAlchemy 2.x** models (`app/db/models.py`) and
 **Alembic** migrations (`migrations/`). SQLite is not supported.
 
-## Tables (Phase 2)
+## Tables
 
 | Table | Holds |
 |---|---|
@@ -21,9 +21,12 @@ PictoHarbor uses **PostgreSQL 16** with **SQLAlchemy 2.x** models (`app/db/model
 | `filename_suggestions` | Suggested names per analysis |
 | `review_actions` | Every approve / reject, by whom |
 | `audit_events` | Security-relevant actions (never tokens or image data) |
+| `upload_sessions` | Resumable uploads to S3: who, which library, file size and SHA-256, part size, status, expiry (Phase 3) |
+| `upload_parts` | The SHA-256 of each upload part, signed into its S3 upload link (Phase 3) |
+| `storage_locations` | Where each photo's files live in S3: original, 400 px and 1,600 px thumbnails, storage class (Phase 3) |
 
-Upload sessions, background jobs, the transactional outbox, storage locations and NAS
-import tables arrive in Phases 3, 4 and 6 as new migrations.
+Background jobs, the transactional outbox and NAS import tables arrive in Phases 4 and 6
+as new migrations.
 
 **Tenant isolation:** every photo, tag, collection and preset has a `library_id`. All
 queries go through `app/services/access.py`, which only returns rows from libraries the

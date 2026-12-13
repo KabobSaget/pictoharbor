@@ -2,7 +2,6 @@ import { useState } from "react";
 
 import { type Api, formatBytes, statusLabel } from "../api";
 import type { Asset, Library } from "../types";
-import { AuthImage } from "./AuthImage";
 
 interface Props {
   api: Api;
@@ -37,7 +36,13 @@ export function PhotoCard({ api, asset, library, familyLibrary, onChanged, onErr
 
   return (
     <article className="card" aria-busy={busy}>
-      <AuthImage api={api} assetId={asset.id} alt={asset.description ?? asset.display_filename} />
+      <div className="thumb">
+        {asset.thumbnail_url ? (
+          <img src={asset.thumbnail_url} alt={asset.description ?? asset.display_filename} loading="lazy" />
+        ) : (
+          <span className="muted small">No preview for this format yet</span>
+        )}
+      </div>
       <div className="content">
         <div className="row between">
           <span className="tag">{asset.category ?? "Unclassified"}</span>
@@ -71,6 +76,17 @@ export function PhotoCard({ api, asset, library, familyLibrary, onChanged, onErr
           ))}
         </div>
         {asset.visible_text && <div className="note">Visible text: {asset.visible_text}</div>}
+        <button
+          className="link"
+          onClick={() =>
+            run(async () => {
+              const { url } = await api.originalUrl(asset.id);
+              window.location.assign(url);
+            })
+          }
+        >
+          Download original
+        </button>
 
         <div className="actions">
           {inTrash ? (

@@ -1,5 +1,37 @@
 # Changelog
 
+## 0.3.0 — Phase 3: private photo storage (2026-12-12)
+
+### Added
+- Private Amazon S3 storage for photos, with rules approved on 12 Dec 2026: all public
+  access blocked, SSE-S3 encryption, HTTPS-only bucket policy, versioning with a 30-day
+  safety window after "Delete forever", abandoned uploads removed after 3 days, CORS
+  limited to the app's own addresses.
+- Originals stored in S3 Intelligent-Tiering; 400 px and 1,600 px WebP thumbnails in
+  S3 Standard, rotated to the camera's orientation.
+- Resumable uploads straight from the browser: the file's SHA-256 is checked for duplicates
+  before uploading, every 8 MB part carries a SHA-256 that is signed into its 15-minute
+  upload link, and the server re-checks the whole file after upload.
+- Upload API: start, status, refresh links, complete, cancel. Uploads in progress can be
+  resumed after a page reload; another person's upload always returns "not found".
+- Web app uploader with per-file progress, pause, resume, retry and cancel.
+- "Download original" with a 5-minute link that saves the file under its display name.
+- Database migration 0002: `upload_sessions`, `upload_parts`, `storage_locations`.
+- Least-privilege IAM policy for the app roles (`app_access_policy`), ready for Phase 5.
+- Local S3 emulator (moto) in Docker Compose and `scripts/configure_local_bucket.py`.
+- Tests: 74 backend tests (uploads, integrity, resume, isolation, thumbnails, bucket rules)
+  and 27 frontend tests; a real Chrome upload across origins was also checked.
+
+### Changed
+- Largest photo raised from 40 MB to 100 MB.
+- Photos are shown through short-lived S3 links instead of streaming through the API.
+- AI analysis reads photos from S3.
+
+### Removed
+- Server-side batch upload endpoint (`POST /api/libraries/{id}/assets`) and the image
+  streaming endpoint (`GET /api/assets/{id}/image`), replaced by the S3 upload and view links.
+- Local-disk photo storage (`DATA_DIR`).
+
 ## 0.2.2 — Installable app, contact page, issue forms (2026-12-12)
 
 Built now; published with the back end in Phase 5.

@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
-from PIL import ExifTags, Image, UnidentifiedImageError
+from PIL import ExifTags, Image, ImageOps, UnidentifiedImageError
 
 # File types the uploader accepts. HEIC/HEIF are stored but not decoded until a
 # tested decoder is added (Phase 4), so they get the "unsupported_format" status.
@@ -77,3 +77,25 @@ def inspect_image(data: bytes, extension: str) -> ImageInfo:
     if tags.get("Model"):
         info.camera_model = str(tags["Model"]).strip()[:120]
     return info
+
+
+def make_derivatives(data: bytes, sizes: dict[str, int]) -> dict[str, bytes]:
+    """Small WebP copies for fast viewing, rotated to match the camera's orientation.
+
+    Originals are never changed. Returns an empty dict for formats that can't be decoded yet.
+    """
+    out: dict[str, bytes] = {}
+    try:
+        with Image.open(io.BytesIO(data)) as src:
+            image = ImageOps.exif_transpose(src)
+            if image.mode not in ("RGB", "RGBA"):
+                image = image.convert("RGBA" if "A" in image.getbands() else "RGB")
+            for name, longest in sizes.items():
+                copy = image.copy()
+                copy.thumbnail((longest, longest), Image.Resampling.LANCZOS)
+                buf = io.BytesIO()
+                copy.save(buf, format="WEBP", quality=80, method=4)
+                out[name] = buf.getvalue()
+    except (UnidentifiedImageError, Image.DecompressionBombError, OSError):
+        return {}
+    return out

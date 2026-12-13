@@ -279,6 +279,64 @@ class AuditEvent(Base):
     )
 
 
+class StorageLocation(Base):
+    """Where each file for a photo lives: the original and its thumbnails."""
+
+    __tablename__ = "storage_locations"
+    __table_args__ = (
+        UniqueConstraint("asset_id", "kind", name="uq_storage_locations_asset_kind"),
+        CheckConstraint("kind IN ('original', 'thumb', 'large')", name="kind_valid"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=_uuid)
+    asset_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("assets.id", ondelete="CASCADE"), nullable=False)
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    bucket: Mapped[str] = mapped_column(String(63), nullable=False)
+    key: Mapped[str] = mapped_column(String(512), unique=True, nullable=False)
+    storage_class: Mapped[str] = mapped_column(String(32), nullable=False)
+    size: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    content_type: Mapped[str] = mapped_column(String(100), nullable=False)
+    created_at: Mapped[datetime] = _now_col()
+
+
+class UploadSession(Base):
+    """One resumable upload from a browser (or, later, the NAS connector) straight to S3."""
+
+    __tablename__ = "upload_sessions"
+    __table_args__ = (
+        CheckConstraint("status IN ('uploading', 'completed', 'failed', 'aborted', 'expired')", name="status_valid"),
+        Index("ix_upload_sessions_user_status", "user_id", "status"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=_uuid)
+    library_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("libraries.id", ondelete="CASCADE"), nullable=False)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    asset_id: Mapped[uuid.UUID] = mapped_column(nullable=False)  # the photo ID this upload will become
+    filename: Mapped[str] = mapped_column(String(255), nullable=False)
+    content_type: Mapped[str] = mapped_column(String(100), nullable=False)
+    size: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    part_size: Mapped[int] = mapped_column(Integer, nullable=False)
+    part_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    s3_key: Mapped[str] = mapped_column(String(512), nullable=False)
+    s3_upload_id: Mapped[str] = mapped_column(String(1024), nullable=False)
+    status: Mapped[str] = mapped_column(String(16), default="uploading", nullable=False)
+    error: Mapped[str | None] = mapped_column(String(200))
+    created_at: Mapped[datetime] = _now_col()
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class UploadPart(Base):
+    __tablename__ = "upload_parts"
+
+    session_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("upload_sessions.id", ondelete="CASCADE"), primary_key=True
+    )
+    part_number: Mapped[int] = mapped_column(Integer, primary_key=True)
+    checksum_sha256: Mapped[str] = mapped_column(String(44), nullable=False)  # base64 of the part's SHA-256
+
+
 DEFAULT_CATEGORIES = [
     "People",
     "Animals",

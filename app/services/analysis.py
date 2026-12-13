@@ -24,7 +24,7 @@ from app.db.models import (
 )
 from app.services.ai import PROMPT_VERSION, AIProvider, AnalysisResult, ProviderError
 from app.services.media import UNDECODABLE_EXTENSIONS
-from app.services.storage import Storage
+from app.services.storage import S3Storage
 
 log = logging.getLogger(__name__)
 
@@ -96,7 +96,7 @@ def apply_result(db: Session, asset: Asset, result: AnalysisResult, provider: AI
 def analyze_asset(
     asset_id: uuid.UUID,
     sessions: sessionmaker[Session],
-    storage: Storage,
+    storage: S3Storage,
     provider: AIProvider | None,
 ) -> None:
     with sessions() as db:
@@ -110,7 +110,7 @@ def analyze_asset(
             asset.status = "needs_ai_setup"
         else:
             try:
-                result = provider.analyze(storage.path_for(asset.storage_key), asset.mime_type or "image/jpeg")
+                result = provider.analyze(storage.read(asset.storage_key), asset.mime_type or "image/jpeg")
                 apply_result(db, asset, result, provider)
             except ProviderError as exc:
                 log.warning("AI analysis failed for asset %s: %s", asset.id, exc)
