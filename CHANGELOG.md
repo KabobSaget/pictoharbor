@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.5.2 — Setup fix (2026-12-12)
+
+### Fixed
+- `setup.sh` stopped with "Snow: command not found": `FAMILY_LIBRARY_NAME` in
+  `deploy/selfhost/env.example` is now quoted, so bash can read the name's spaces.
+  A new test checks that every value with spaces is quoted.
+- SELF_HOSTING.md: Docker is no longer assumed to be installed; the guide now links
+  Docker's official Ubuntu install steps.
+- SELF_HOSTING.md and RUNBOOK.md: Cloudflare steps use the dashboard's current wording
+  (Networking → Tunnels → Routes → Published application; Tunnel token → Rotate token).
+
 ## 0.5.1 — Setup guide fixes (2026-12-12)
 
 ### Changed
