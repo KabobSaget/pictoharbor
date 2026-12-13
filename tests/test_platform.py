@@ -69,6 +69,48 @@ def test_category_migration_keeps_photos_in_renamed_categories() -> None:
     assert moved == ["Documents & screenshots", "Other animals", "Places & travel"]
 
 
+def test_label_migration_approves_waiting_photos() -> None:
+    import uuid
+
+    from sqlalchemy import text
+
+    cfg = _config()
+    command.downgrade(cfg, "0004")
+    engine = get_engine()
+    user, lib = uuid.uuid4(), uuid.uuid4()
+    with engine.begin() as conn:
+        conn.execute(text("INSERT INTO users (id, cognito_sub) VALUES (:u, :s)"), {"u": user, "s": f"mig-{user}"})
+        conn.execute(
+            text("INSERT INTO libraries (id, name, kind, owner_user_id) VALUES (:l, 'Mine', 'personal', :u)"),
+            {"l": lib, "u": user},
+        )
+        for status in ("ready_for_review", "rejected", "needs_ai_setup"):
+            conn.execute(
+                text(
+                    "INSERT INTO assets (id, library_id, uploaded_by, original_filename, display_filename, "
+                    "storage_key, mime_type, media_type, file_size, sha256, status) "
+                    "VALUES (:id, :l, :u, 'a.jpg', 'a.jpg', :k, 'image/jpeg', 'image', 1, :sha, :st)"
+                ),
+                {
+                    "id": uuid.uuid4(),
+                    "l": lib,
+                    "u": user,
+                    "k": f"k5/{status}",
+                    "sha": status.ljust(64, "0")[:64],
+                    "st": status,
+                },
+            )
+    command.upgrade(cfg, "head")
+    with engine.begin() as conn:
+        statuses = sorted(conn.scalars(text("SELECT status FROM assets WHERE library_id = :l"), {"l": lib}).all())
+        locations = set(conn.scalars(text("SELECT location FROM assets WHERE library_id = :l"), {"l": lib}).all())
+        conn.execute(text("DELETE FROM assets WHERE library_id = :l"), {"l": lib})
+        conn.execute(text("DELETE FROM libraries WHERE id = :l"), {"l": lib})
+        conn.execute(text("DELETE FROM users WHERE id = :u"), {"u": user})
+    assert statuses == ["approved", "needs_ai_setup", "rejected"]
+    assert locations == {None}
+
+
 def test_models_match_migrations() -> None:
     command.check(_config())  # raises if models and migrations have drifted
 

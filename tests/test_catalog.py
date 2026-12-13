@@ -93,7 +93,7 @@ def test_heic_photos_get_thumbnails_and_analysis(client: TestClient, provider: F
     lib = personal_library(client, sub)
     upload(client, sub, lib, heic_bytes(), name="IMG_0001.HEIC")
     asset = client.get(f"/api/libraries/{lib}/assets", headers=auth(sub)).json()[0]
-    assert asset["status"] == "ready_for_review"
+    assert asset["status"] == "approved"  # no approval step
     assert asset["thumbnail_url"] is not None
     assert (asset["width"], asset["height"]) == (320, 240)
     assert provider.calls == 1
@@ -111,16 +111,21 @@ def test_fake_image_is_flagged_not_deleted(client: TestClient, provider: FakePro
     assert provider.calls == 0
 
 
-def test_analysis_results_are_stored_with_model_info(client: TestClient, provider: FakeProvider) -> None:
+def test_analysis_shows_photo_at_once_with_ai_name_and_tag_suggestions(
+    client: TestClient, provider: FakeProvider
+) -> None:
     sub = new_sub()
     lib = personal_library(client, sub)
     upload(client, sub, lib, jpeg_bytes(taken="2024:07:04 18:30:00"), name="IMG_1234.jpg")
     asset = client.get(f"/api/libraries/{lib}/assets", headers=auth(sub)).json()[0]
-    assert asset["status"] == "ready_for_review"
+    assert asset["status"] == "approved"  # nobody has to approve it
     assert asset["proposed_filename"] == "2024-07-04_Red-Car.jpg"
-    assert asset["display_filename"] == "IMG_1234.jpg"  # nothing renamed before approval
+    assert asset["display_filename"] == "2024-07-04_Red-Car.jpg"
+    assert asset["original_filename"] == "IMG_1234.jpg"  # the original name is kept
     assert asset["category"] == "Cars & vehicles"
-    assert asset["tags"] == ["car", "coast", "red"]
+    assert asset["tags"] == []  # the AI only suggests tags
+    assert asset["suggested_tags"] == ["car", "red", "coast"]
+    assert asset["location"] is None
     assert asset["ai_model"] == "fake-vision-1"
     with get_sessionmaker()() as db:
         row = db.scalars(select(AIAnalysis)).one()
@@ -150,7 +155,7 @@ def test_failed_processing_shows_retry_and_retry_works(
     assert client.post(f"/api/assets/{photo}/reanalyze", headers=auth(sub)).status_code == 202
     RUNNER.run()
     asset = client.get(f"/api/assets/{photo}", headers=auth(sub)).json()
-    assert asset["status"] == "ready_for_review"
+    assert asset["status"] == "approved"
     assert asset["job"]["status"] == "completed"
     with get_sessionmaker()() as db:
         assert db.scalars(select(AIAnalysis.status)).all() == ["completed"]
@@ -197,6 +202,86 @@ def test_reject_and_invalid_action(client: TestClient, provider: FakeProvider) -
     with get_sessionmaker()() as db:
         actions = set(db.scalars(select(AuditEvent.action)).all())
     assert {"asset.uploaded", "asset.rejected"} <= actions
+
+
+# --- labels (Caption This) and tags ----------------------------------------------------------
+
+
+def test_label_sets_name_location_album_and_tags(client: TestClient, provider: FakeProvider) -> None:
+    sub = new_sub()
+    lib = personal_library(client, sub)
+    photo = upload(client, sub, lib, jpeg_bytes())["id"]
+    body = client.patch(
+        f"/api/assets/{photo}",
+        headers=auth(sub),
+        json={
+            "name": "Grandpa's car.jpg",
+            "location": "  Laguna   Seca ",
+            "album": "Race day",
+            "tags": ["Porsche", "#race car", "porsche", "  "],
+        },
+    ).json()
+    assert body["display_filename"] == "Grandpa's car.jpg"
+    assert body["location"] == "Laguna Seca"
+    assert [c["name"] for c in body["collections"]] == ["Race day"]
+    assert body["tags"] == ["porsche", "race car"]  # trimmed, lower-case, no duplicates
+    assert body["suggested_tags"] == ["car", "red", "coast"]  # AI ideas not yet used
+
+    # Fields left out stay as they are; tags are replaced as a whole; an empty location clears it.
+    body = client.patch(f"/api/assets/{photo}", headers=auth(sub), json={"tags": ["car"], "location": ""}).json()
+    assert body["display_filename"] == "Grandpa's car.jpg"
+    assert body["tags"] == ["car"] and body["location"] is None
+    assert body["suggested_tags"] == ["red", "coast"]
+    with get_sessionmaker()() as db:
+        assert "asset.labeled" in set(db.scalars(select(AuditEvent.action)).all())
+
+
+def test_label_name_survives_a_retry(client: TestClient, provider: FakeProvider) -> None:
+    sub = new_sub()
+    lib = personal_library(client, sub)
+    photo = upload(client, sub, lib, jpeg_bytes())["id"]
+    client.patch(f"/api/assets/{photo}", headers=auth(sub), json={"name": "mine.jpg"})
+    assert client.post(f"/api/assets/{photo}/reanalyze", headers=auth(sub)).status_code == 202
+    RUNNER.run()
+    assert client.get(f"/api/assets/{photo}", headers=auth(sub)).json()["display_filename"] == "mine.jpg"
+
+
+def test_only_people_who_can_edit_may_label(client: TestClient, provider: FakeProvider) -> None:
+    alice, bob = new_sub(), new_sub()
+    photo = upload(client, alice, personal_library(client, alice), jpeg_bytes())["id"]
+    assert client.patch(f"/api/assets/{photo}", headers=auth(bob), json={"name": "x.jpg"}).status_code == 404
+    too_many = {"tags": [f"t{i}" for i in range(51)]}
+    assert client.patch(f"/api/assets/{photo}", headers=auth(alice), json=too_many).status_code == 422
+
+
+def test_tag_folders_need_two_photos_and_filter_by_tag(client: TestClient, provider: FakeProvider) -> None:
+    sub = new_sub()
+    lib = personal_library(client, sub)
+    h = auth(sub)
+    a = upload(client, sub, lib, jpeg_bytes("red"))["id"]
+    b = upload(client, sub, lib, jpeg_bytes("blue"))["id"]
+    c = upload(client, sub, lib, jpeg_bytes("green"))["id"]
+    client.patch(f"/api/assets/{a}", headers=h, json={"tags": ["beach", "hawaii"]})
+    client.patch(f"/api/assets/{b}", headers=h, json={"tags": ["beach", "hawaii"]})
+    client.patch(f"/api/assets/{c}", headers=h, json={"tags": ["beach", "dog"]})
+    folders = client.get(f"/api/libraries/{lib}/tags", headers=h).json()
+    assert [(f["name"], f["count"]) for f in folders] == [("beach", 3), ("hawaii", 2)]  # "dog" is used once
+    assert all(f["cover_url"] for f in folders)
+    found = client.get(f"/api/libraries/{lib}/assets", params={"tag": "Hawaii"}, headers=h).json()
+    assert sorted(x["id"] for x in found) == sorted([a, b])
+    client.post(f"/api/assets/{b}/trash", headers=h)  # Trash doesn't count
+    assert [f["name"] for f in client.get(f"/api/libraries/{lib}/tags", headers=h).json()] == ["beach"]
+    other = new_sub()
+    assert client.get(f"/api/libraries/{lib}/tags", headers=auth(other)).status_code == 404
+
+
+def test_search_finds_location(client: TestClient, provider: FakeProvider) -> None:
+    sub = new_sub()
+    lib = personal_library(client, sub)
+    photo = upload(client, sub, lib, jpeg_bytes())["id"]
+    client.patch(f"/api/assets/{photo}", headers=auth(sub), json={"location": "Maui, Hawaii"})
+    found = client.get(f"/api/libraries/{lib}/assets", params={"q": "maui"}, headers=auth(sub)).json()
+    assert [x["id"] for x in found] == [photo]
 
 
 # --- search --------------------------------------------------------------------------------

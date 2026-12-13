@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 from pathlib import PurePath
 from typing import Any
 
-from sqlalchemy import Select, delete, exists, func, or_, select, true
+from sqlalchemy import Select, String, cast, delete, exists, false, func, or_, select, true
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -32,6 +32,18 @@ from app.services.audit import record
 from app.services.storage import S3Storage
 
 REVIEW_PENDING = ("queued", "ready_for_review", "needs_ai_setup", "processing_failed", "invalid_image")
+MAX_TAGS = 20
+TAG_FOLDER_MIN = 2  # a tag used on this many photos gets its own folder
+
+
+def clean_tags(names: list[str]) -> list[str]:
+    """Lower-case, trimmed, de-duplicated tags (first spelling wins), at most MAX_TAGS."""
+    out: list[str] = []
+    for raw in names:
+        name = " ".join(str(raw).split()).lower().lstrip("#")[:60]
+        if name and name not in out:
+            out.append(name)
+    return out[:MAX_TAGS]
 
 
 def clean_filename(name: str | None) -> str:
@@ -53,6 +65,7 @@ def list_assets(
     q: str | None = None,
     category: str | None = None,
     collection_id: uuid.UUID | None = None,
+    tag: str | None = None,
     trashed: bool = False,
     limit: int = 60,
     offset: int = 0,
@@ -73,10 +86,16 @@ def list_assets(
         query = query.where(
             exists().where(CollectionAsset.asset_id == Asset.id, CollectionAsset.collection_id == collection_id)
         )
+    if tag:
+        query = query.where(
+            exists().where(AssetTag.asset_id == Asset.id, AssetTag.tag_id == Tag.id, Tag.name == clean_tags([tag])[0])
+            if clean_tags([tag])
+            else false()
+        )
     if q:
         like = f"%{q.strip()[:100]}%"
         latest = (
-            select(AIAnalysis.description, AIAnalysis.visible_text)
+            select(AIAnalysis.description, AIAnalysis.visible_text, AIAnalysis.tags)
             .where(AIAnalysis.asset_id == Asset.id, AIAnalysis.status == "completed")
             .order_by(AIAnalysis.created_at.desc())
             .limit(1)
@@ -90,6 +109,8 @@ def list_assets(
                 Asset.display_filename.ilike(like),
                 latest.c.description.ilike(like),
                 latest.c.visible_text.ilike(like),
+                cast(latest.c.tags, String).ilike(like),  # the AI's suggested tags
+                Asset.location.ilike(like),
                 tag_match,
                 cat_match,
             )
@@ -147,6 +168,7 @@ def serialize(
     shared_into = db.scalars(select(LibraryShare.library_id).where(LibraryShare.asset_id == asset.id)).all()
     category = db.get(Category, asset.category_id) if asset.category_id else None
     meta = asset.asset_metadata
+    suggested = [t for t in clean_tags(analysis.tags if analysis else []) if t not in tags]
     return {
         "id": str(asset.id),
         "library_id": str(asset.library_id),
@@ -156,6 +178,8 @@ def serialize(
         "description": analysis.description if analysis else None,
         "category": category.name if category else None,
         "tags": list(tags),
+        "suggested_tags": suggested,
+        "location": asset.location,
         "visible_text": analysis.visible_text if analysis else None,
         "confidence": analysis.confidence if analysis else None,
         "ai_model": analysis.model_id if analysis else None,
@@ -223,6 +247,90 @@ def decide(db: Session, user: User, asset: Asset, action: str, filename: str | N
         target_id=str(asset.id),
     )
     db.commit()
+
+
+def set_tags(db: Session, asset: Asset, names: list[str]) -> None:
+    """Replace the photo's tags. Tags live in the photo's own library."""
+    wanted = clean_tags(names)
+    tag_ids: list[uuid.UUID] = []
+    for name in wanted:
+        db.execute(insert(Tag).values(library_id=asset.library_id, name=name).on_conflict_do_nothing())
+        tag_ids.append(db.scalars(select(Tag.id).where(Tag.library_id == asset.library_id, Tag.name == name)).one())
+    db.execute(delete(AssetTag).where(AssetTag.asset_id == asset.id, AssetTag.tag_id.not_in(tag_ids)))
+    for tag_id in tag_ids:
+        db.execute(insert(AssetTag).values(asset_id=asset.id, tag_id=tag_id, source="user").on_conflict_do_nothing())
+
+
+def label(
+    db: Session,
+    user: User,
+    asset: Asset,
+    *,
+    name: str | None = None,
+    location: str | None = None,
+    album: str | None = None,
+    tags: list[str] | None = None,
+) -> None:
+    """Caption This: change any of a photo's name, location, album and tags. None leaves a field alone."""
+    changed: list[str] = []
+    if name is not None and name.strip():
+        asset.display_filename = clean_filename(name)
+        changed.append("name")
+    if location is not None:
+        asset.location = " ".join(location.split())[:200] or None
+        changed.append("location")
+    if album is not None and album.strip():
+        target = get_or_create_collection(db, user, asset.library_id, album)
+        db.execute(
+            insert(CollectionAsset)
+            .values(collection_id=target.id, asset_id=asset.id, added_by=user.id)
+            .on_conflict_do_nothing()
+        )
+        changed.append("album")
+    if tags is not None:
+        set_tags(db, asset, tags)
+        changed.append("tags")
+    if changed:
+        record(
+            db,
+            user.id,
+            "asset.labeled",
+            library_id=asset.library_id,
+            target_type="asset",
+            target_id=str(asset.id),
+            details={"fields": changed},
+        )
+    db.commit()
+
+
+def tag_folders(db: Session, storage: S3Storage | None, access: LibraryAccess, ttl: int = 300) -> list[dict[str, Any]]:
+    """Tags used on at least TAG_FOLDER_MIN visible photos here, most-used first, with a cover photo."""
+    visible = _assets_in_library(access.library.id).where(Asset.trashed_at.is_(None)).subquery()
+    rows = db.execute(
+        select(Tag.name, func.count(func.distinct(AssetTag.asset_id)).label("n"))
+        .join(AssetTag, AssetTag.tag_id == Tag.id)
+        .where(AssetTag.asset_id.in_(select(visible.c.id)))
+        .group_by(Tag.name)
+        .having(func.count(func.distinct(AssetTag.asset_id)) >= TAG_FOLDER_MIN)
+        .order_by(func.count(func.distinct(AssetTag.asset_id)).desc(), Tag.name)
+    ).all()
+    folders: list[dict[str, Any]] = []
+    for name, count in rows:
+        cover = None
+        if storage is not None:
+            newest = db.scalar(
+                select(Asset)
+                .where(
+                    Asset.id.in_(select(visible.c.id)),
+                    exists().where(AssetTag.asset_id == Asset.id, AssetTag.tag_id == Tag.id, Tag.name == name),
+                )
+                .order_by(Asset.created_at.desc(), Asset.id)
+                .limit(1)
+            )
+            if newest is not None:
+                cover = view_links(db, storage, newest, ttl)["thumbnail_url"]
+        folders.append({"name": name, "count": count, "cover_url": cover})
+    return folders
 
 
 def share(db: Session, user: User, asset: Asset, target: LibraryAccess) -> None:

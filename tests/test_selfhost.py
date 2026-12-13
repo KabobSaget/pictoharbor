@@ -150,7 +150,7 @@ def test_full_upload_works_in_garage_mode_and_still_checks_the_whole_file(
     lib = personal_library(client, sub)
     photo = upload(client, sub, lib, jpeg_bytes("green"))
     asset = client.get(f"/api/assets/{photo['id']}", headers=auth(sub)).json()
-    assert asset["status"] == "ready_for_review" and asset["thumbnail_url"]
+    assert asset["status"] == "approved" and asset["thumbnail_url"]
     original = next(
         o["Key"] for o in s3.list_objects_v2(Bucket=TEST_BUCKET)["Contents"] if o["Key"].startswith("originals/")
     )

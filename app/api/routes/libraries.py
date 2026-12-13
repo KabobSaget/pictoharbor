@@ -37,6 +37,7 @@ def list_assets(
     q: Annotated[str | None, Query(max_length=100)] = None,
     category: str | None = None,
     collection_id: uuid.UUID | None = None,
+    tag: Annotated[str | None, Query(max_length=60)] = None,
     trashed: bool = False,
     limit: Annotated[int, Query(ge=1, le=200)] = 60,
     offset: Annotated[int, Query(ge=0)] = 0,
@@ -54,6 +55,7 @@ def list_assets(
         q=q,
         category=category,
         collection_id=collection_id,
+        tag=tag,
         trashed=trashed,
         limit=limit,
         offset=offset,
@@ -72,6 +74,13 @@ def category_tiles(library_id: uuid.UUID, db: DB, user: CurrentUser) -> list[dic
     """Category tiles for this library: name, photo count and a cover thumbnail."""
     lib = access.get_library(db, user, library_id)
     return svc.category_tiles(db, get_storage(), lib, get_settings().view_url_ttl_seconds)
+
+
+@router.get("/libraries/{library_id}/tags")
+def tag_folders(library_id: uuid.UUID, db: DB, user: CurrentUser) -> list[dict[str, object]]:
+    """Tag folders ("Tag, You're It"): tags used on two or more photos, with counts and a cover."""
+    lib = access.get_library(db, user, library_id)
+    return svc.tag_folders(db, get_storage(), lib, get_settings().view_url_ttl_seconds)
 
 
 @router.post("/libraries/{library_id}/trash/empty")

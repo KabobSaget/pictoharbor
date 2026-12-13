@@ -112,7 +112,7 @@ def test_outbox_keeps_jobs_while_sqs_is_down_and_sends_later(client: TestClient,
     assert publish_pending(get_sessionmaker(), get_queue_client()) == 1
     RUNNER.run()
     assert job_for(photo).status == "completed"
-    assert client.get(f"/api/assets/{photo}", headers=auth(sub)).json()["status"] == "ready_for_review"
+    assert client.get(f"/api/assets/{photo}", headers=auth(sub)).json()["status"] == "approved"
 
 
 # --- duplicates, retries and dead letters --------------------------------------------------

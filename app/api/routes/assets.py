@@ -45,6 +45,23 @@ def decision(asset_id: uuid.UUID, body: Decision, db: DB, user: CurrentUser) -> 
     return svc.serialize(db, user, asset, get_storage(), get_settings().view_url_ttl_seconds)
 
 
+class Label(BaseModel):
+    """Fields left out (or null) stay as they are. An empty location clears it."""
+
+    name: str | None = Field(default=None, max_length=255)
+    location: str | None = Field(default=None, max_length=200)
+    album: str | None = Field(default=None, max_length=120)
+    tags: list[str] | None = Field(default=None, max_length=50)
+
+
+@router.patch("/{asset_id}")
+def label(asset_id: uuid.UUID, body: Label, db: DB, user: CurrentUser) -> dict[str, object]:
+    """Caption This: rename a photo, set where it was taken, file it in an album, and set its tags."""
+    asset = access.get_modifiable_asset(db, user, asset_id)
+    svc.label(db, user, asset, name=body.name, location=body.location, album=body.album, tags=body.tags)
+    return svc.serialize(db, user, asset, get_storage(), get_settings().view_url_ttl_seconds)
+
+
 @router.post("/{asset_id}/reanalyze", status_code=202)
 def reanalyze(asset_id: uuid.UUID, background: BackgroundTasks, db: DB, user: CurrentUser) -> dict[str, object]:
     """Process the photo again (the Retry button). Also used after AI is switched on."""
