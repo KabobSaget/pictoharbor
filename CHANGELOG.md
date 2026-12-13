@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.3.1 — Contact-page comments on (2026-12-12)
+
+### Changed
+- Contact-page comments switched on: giscus is connected to this repo's GitHub Discussions
+  (Announcements category) with built-in IDs, one discussion per page (pathname mapping),
+  the comment box below the comments, and a light theme to match the app.
+- `frontend/.env.example`: giscus settings are now optional overrides, plus
+  `VITE_GISCUS_DISABLED=true` to turn comments off.
+- README: contact-page section updated (Discussions and giscus are now set up).
+- Frontend tests: 28 (default IDs, override and turn-off cases).
+
 ## 0.3.0 — Phase 3: private photo storage (2026-12-12)
 
 ### Added
