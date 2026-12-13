@@ -26,6 +26,11 @@ updates:
     groups:
       npm-minor-and-patch:
         update-types: ["minor", "patch"]
+    ignore:
+      # typescript-eslint 8.75 supports TypeScript below 6.1 only, so TypeScript 7 breaks
+      # `npm ci` and the lint step. Remove this once typescript-eslint supports TypeScript 7.
+      - dependency-name: "typescript"
+        update-types: ["version-update:semver-major"]
 
   # GitHub Actions used in .github/workflows
   - package-ecosystem: "github-actions"
