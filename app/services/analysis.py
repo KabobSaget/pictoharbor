@@ -12,7 +12,6 @@ from datetime import datetime
 from pathlib import PurePath
 
 from sqlalchemy import select
-from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.db.models import (
@@ -20,15 +19,14 @@ from app.db.models import (
     AIAnalysis,
     Asset,
     AssetMetadata,
-    AssetTag,
     Category,
     FilenameSuggestion,
     Job,
     NamingPreset,
     StorageLocation,
-    Tag,
 )
 from app.services.ai import PROMPT_VERSION, AIProvider, AnalysisResult, normalize_category
+from app.services.assets import clean_filename
 from app.services.media import InvalidImage, inspect_image, make_derivatives
 from app.services.storage import DERIVATIVE_SIZES, DERIVATIVE_STORAGE_CLASS, S3Storage, derivative_key
 
@@ -75,10 +73,7 @@ def apply_result(
         category = db.scalar(select(Category).where(Category.name == FALLBACK_CATEGORY))
     asset.category_id = category.id if category else None
 
-    for name in result.tags:
-        db.execute(insert(Tag).values(library_id=asset.library_id, name=name).on_conflict_do_nothing())
-        tag_id = db.scalar(select(Tag.id).where(Tag.library_id == asset.library_id, Tag.name == name))
-        db.execute(insert(AssetTag).values(asset_id=asset.id, tag_id=tag_id, source="ai").on_conflict_do_nothing())
+    # The AI's tags are only suggestions (kept on the analysis row); people choose the real tags.
 
     preset = db.scalar(
         select(NamingPreset).where(NamingPreset.library_id == asset.library_id, NamingPreset.is_default.is_(True))
@@ -86,21 +81,25 @@ def apply_result(
     meta = db.get(AssetMetadata, asset.id)
     when = (meta.captured_at if meta and meta.captured_at else None) or asset.created_at
     extension = "." + asset.storage_key.rsplit(".", 1)[-1]
+    suggested = render_filename(
+        preset.pattern if preset else "{date}_{subject}",
+        when=when,
+        subject=result.subject,
+        category=result.category,
+        extension=extension,
+    )
     db.add(
         FilenameSuggestion(
             asset_id=asset.id,
             analysis_id=analysis.id,
             preset_id=preset.id if preset else None,
-            suggested_filename=render_filename(
-                preset.pattern if preset else "{date}_{subject}",
-                when=when,
-                subject=result.subject,
-                category=result.category,
-                extension=extension,
-            ),
+            suggested_filename=suggested,
         )
     )
-    asset.status = "ready_for_review"
+    # No approval step: the photo shows at once under the AI's name, unless someone already renamed it.
+    if asset.display_filename == clean_filename(asset.original_filename):
+        asset.display_filename = suggested
+    asset.status = "approved"
 
 
 def process_asset(db: Session, storage: S3Storage, provider: AIProvider | None, job: Job) -> str:

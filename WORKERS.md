@@ -34,7 +34,7 @@ a 5-minute visibility timeout and 20-second long polling (`app/services/sqs_setu
 |---|---|---|
 | `queued` | Waiting for a worker, or waiting for its next retry | "Processing" or "Retrying (attempt 2 of 3)" |
 | `processing` | A worker holds a 5-minute claim, renewed every minute | "Processing" |
-| `completed` | Results saved | Ready for review (or "Not a valid image") |
+| `completed` | Results saved | Shows in the library right away (or "Not a valid image") |
 | `failed` | All 3 attempts failed | "Processing failed" with a **Retry** button |
 | `cancelled` | The photo was moved to Trash first | Nothing |
 

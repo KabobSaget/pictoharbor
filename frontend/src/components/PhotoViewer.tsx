@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import type { Api } from "../api";
-import type { Asset, Library } from "../types";
+import type { Asset, CollectionRef, Library } from "../types";
 import { Icon } from "./Icon";
 import { PhotoDetails } from "./PhotoDetails";
 
@@ -11,6 +11,7 @@ interface Props {
   index: number;
   library: Library;
   familyLibrary: Library | undefined;
+  albums?: CollectionRef[];
   onIndex: (index: number | null) => void;
   onTag: (tag: string) => void;
   onChanged: (message?: string) => void;
@@ -18,7 +19,7 @@ interface Props {
 }
 
 /** Full-screen photo viewer: the photo on black, its details alongside, arrow keys to move. */
-export function PhotoViewer({ api, assets, index, library, familyLibrary, onIndex, onTag, onChanged, onError }: Props) {
+export function PhotoViewer({ api, assets, index, library, familyLibrary, albums, onIndex, onTag, onChanged, onError }: Props) {
   const [showInfo, setShowInfo] = useState(() => window.matchMedia?.("(min-width: 900px)").matches ?? true);
   const dialog = useRef<HTMLDialogElement>(null);
   const asset = assets[index];
@@ -82,11 +83,12 @@ export function PhotoViewer({ api, assets, index, library, familyLibrary, onInde
       {showInfo && (
       <aside className="viewer-info" aria-label="Photo details">
         <PhotoDetails
-          key={`${asset.id}-${asset.status}-${asset.trashed_at ?? ""}`}
+          key={[asset.id, asset.status, asset.trashed_at, asset.display_filename, asset.location, asset.tags.join("|")].join("~")}
           api={api}
           asset={asset}
           library={library}
           familyLibrary={familyLibrary}
+          albums={albums}
           onTag={(tag) => {
             dialog.current?.close();
             onTag(tag);

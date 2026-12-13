@@ -1,4 +1,4 @@
-import type { Asset, CategoryTile, CollectionRef, JobView, Me, Stats } from "./types";
+import type { Asset, CategoryTile, CollectionRef, JobView, LabelChange, Me, Stats, TagFolder } from "./types";
 import type { PartLink, StartResponse } from "./uploader";
 
 export class ApiError extends Error {
@@ -16,6 +16,7 @@ export interface AssetQuery {
   status?: string;
   category?: string;
   collection_id?: string;
+  tag?: string;
   trashed?: boolean;
   limit?: number;
   offset?: number;
@@ -134,9 +135,13 @@ export class Api {
     return this.json(`/api/assets/${assetId}/original`);
   }
 
-  async decide(assetId: string, action: "approve" | "reject", filename?: string, collection?: string): Promise<Asset> {
-    const response = await this.send(`/api/assets/${assetId}/decision`, "POST", { action, filename, collection });
+  async label(assetId: string, change: LabelChange): Promise<Asset> {
+    const response = await this.send(`/api/assets/${assetId}`, "PATCH", change);
     return (await response.json()) as Asset;
+  }
+
+  tagFolders(libraryId: string): Promise<TagFolder[]> {
+    return this.json<TagFolder[]>(`/api/libraries/${libraryId}/tags`);
   }
 
   async reanalyze(assetId: string): Promise<void> {
@@ -191,7 +196,7 @@ export function statusLabel(status: string, job?: JobView | null): string {
     return `Retrying (attempt ${job.attempts + 1} of ${job.max_attempts})`;
   }
   const labels: Record<string, string> = {
-    queued: "Processing",
+    queued: "Developing…",
     ready_for_review: "Ready for review",
     needs_ai_setup: "AI not set up",
     processing_failed: "Processing failed",

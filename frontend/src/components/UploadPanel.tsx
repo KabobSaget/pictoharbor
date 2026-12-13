@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { type Api, formatBytes } from "../api";
 import type { Library } from "../types";
+import { WORDS } from "../words";
 import { type UploadDeps, UploadTask, xhrPutPart } from "../uploader";
 
 const PARALLEL_FILES = 2;
@@ -74,7 +75,7 @@ export function UploadPanel({ api, library, onUploaded }: Props) {
     if (fileInput.current) fileInput.current.value = "";
   };
 
-  const name = library.kind === "personal" ? "My Library" : library.name;
+  const name = library.kind === "personal" ? WORDS.myLibrary : library.name;
   const busy = tasks.some((t) => !["done", "duplicate", "cancelled", "error"].includes(t.state));
 
   return (
@@ -90,7 +91,7 @@ export function UploadPanel({ api, library, onUploaded }: Props) {
         <span className="drop-title">Upload photos to {name}</span>
         <span className="drop-hint">
           Drag photos here, or choose them from your device. Up to{" "}
-          {limits ? formatBytes(limits.max_bytes) : "100 MB"} each; originals are never changed.
+          {limits ? formatBytes(limits.max_bytes) : "100 MB"} each. Originals are never changed, and they show up in a minute or so.
         </span>
         <span className="btn big">Choose photos</span>
         <input

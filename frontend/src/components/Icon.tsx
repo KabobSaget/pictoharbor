@@ -3,7 +3,7 @@ const PATHS = {
   photos: "M4 5h16v14H4z M4 15l4-4 4 4 3-3 5 5 M15.5 9.5a1.5 1.5 0 1 0 0-.01",
   shared: "M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6z M3 19c0-3 3-5 6-5s6 2 6 5 M16 11a2.5 2.5 0 1 0 0-5 M18 14c2 .5 3 2 3 5",
   album: "M4 7h16v12H4z M6 4h12 M8 11h8",
-  review: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M8 12l3 3 5-6",
+  tag: "M3 12V4h8l10 10-8 8L3 12z M7.5 8.5v.01",
   trash: "M4 7h16 M9 7V4h6v3 M6 7l1 13h10l1-13 M10 11v6 M14 11v6",
   mail: "M3 6h18v12H3z M3 7l9 6 9-6",
   signout: "M10 4H5v16h5 M15 8l4 4-4 4 M19 12H9",
