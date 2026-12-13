@@ -32,4 +32,5 @@ Used with permission. All rights reserved; please don't reuse them.
 - Black cat at the window
 - Pink hibiscus, white hibiscus, purple flower spike, purple berries, red-capped mushrooms
 - Tall ships in the harbor
+- Porsche race car on the track
 - Hawaii: rocky point above a bay, road into a green valley, red tropical flowers
