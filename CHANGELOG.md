@@ -1,5 +1,46 @@
 # Changelog
 
+## 0.4.0 — Phase 4: background workers (2026-12-12)
+
+### Added
+- Background worker (`python -m worker`) that long-polls Amazon SQS and processes photos:
+  image check, EXIF, thumbnails and AI analysis. Runs as its own service (ECS Fargate in
+  Phase 5, scaling to zero when idle).
+- Transactional outbox: the photo, its job and the job's message are saved in one database
+  transaction; the API sends messages right away and re-sends unsent ones every 30 seconds.
+- Retries approved on 12 Dec 2026: 3 attempts, 30 seconds then 2 minutes apart; after the
+  last failure the photo shows "Processing failed" with a Retry button and a copy goes to a
+  dead-letter queue (kept 14 days).
+- Job claims (leases) renewed every minute, so a crashed worker's job is picked up again;
+  graceful shutdown finishes the current job on SIGTERM.
+- Duplicate-safe processing: an AI result is unique per job.
+- Queues: analysis, ingest (Phase 6) and maintenance, each with a dead-letter queue and
+  SQS-managed encryption; daily expired-upload cleanup (`python -m worker cleanup`).
+- Amazon Bedrock (Nova Lite) AI provider via the Converse API; the AI now sees the
+  1,600 px WebP copy, which works for every photo format.
+- HEIC/HEIF support (pillow-heif): thumbnails and AI analysis for iPhone photos.
+- Job status on every photo ("Processing", "Retrying (attempt 2 of 3)", "Processing failed",
+  "Not a valid image") and an admin **Background processing** panel (`GET /api/admin/jobs`).
+- Least-privilege IAM policies for the worker (SQS + Bedrock InvokeModel) and the API (send only).
+- Database migration 0003: `jobs`, `outbox_events`, `ai_analyses.job_id`.
+- `WORKERS.md`; worker service in Docker Compose; `scripts/configure_local_aws.py` now also
+  creates the local queues.
+- Tests: 95 backend (21 new for outbox, duplicates, retries, dead letters, crash recovery,
+  shutdown, heartbeats, Bedrock format, queue rules) and 29 frontend.
+
+### Changed
+- Upload completion streams the file 1 MB at a time to check its SHA-256, instead of loading
+  up to 100 MB into the web server's memory.
+- A file that isn't a real image is now flagged "Not a valid image" by the worker (and kept for
+  its owner to delete) instead of being rejected during upload.
+- The Retry button re-queues processing and never creates a second job while one is waiting.
+- Moving a photo to Trash cancels its waiting job.
+
+### Removed
+- In-process AI analysis (FastAPI BackgroundTasks) and the `analysis_error` /
+  `unsupported_format` statuses.
+- `scripts/configure_local_bucket.py` (renamed `configure_local_aws.py`).
+
 ## 0.3.1 — Contact-page comments on (2026-12-12)
 
 ### Changed

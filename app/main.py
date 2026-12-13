@@ -1,6 +1,9 @@
 """PictoHarbor API."""
 
 import logging
+import threading
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -9,7 +12,7 @@ from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoin
 from starlette.responses import Response
 from starlette.types import ASGIApp
 
-from app.api.routes import assets, libraries, me, uploads
+from app.api.routes import admin, assets, libraries, me, uploads
 from app.core.config import get_settings
 
 log = logging.getLogger("pictoharbor")
@@ -36,12 +39,36 @@ class SecurityHeaders(BaseHTTPMiddleware):
         return response
 
 
+def _outbox_sweeper(stop: threading.Event, every: int) -> None:
+    """Re-sends any outbox entries that couldn't reach SQS (for example during an outage)."""
+    from app.db.session import get_sessionmaker
+    from app.services.jobs import publish_pending
+    from app.services.queues import get_queue_client
+
+    while not stop.wait(every):
+        try:
+            publish_pending(get_sessionmaker(), get_queue_client())
+        except Exception as exc:  # noqa: BLE001 - keep sweeping; the entries stay in the outbox
+            log.warning("outbox sweep failed: %s", type(exc).__name__)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    settings = get_settings()
+    stop = threading.Event()
+    if settings.environment != "test":
+        threading.Thread(target=_outbox_sweeper, args=(stop, settings.outbox_sweep_seconds), daemon=True).start()
+    yield
+    stop.set()
+
+
 def create_app() -> FastAPI:
     settings = get_settings()
     logging.basicConfig(level=logging.INFO)
     app = FastAPI(
+        lifespan=lifespan,
         title="PictoHarbor API",
-        version="0.2.0",
+        version="0.4.0",
         docs_url=None if settings.environment == "production" else "/docs",
         redoc_url=None,
     )
@@ -69,6 +96,7 @@ def create_app() -> FastAPI:
     app.include_router(libraries.router)
     app.include_router(assets.router)
     app.include_router(uploads.router)
+    app.include_router(admin.router)
     return app
 
 

@@ -1,4 +1,4 @@
-import type { Asset, CollectionRef, Me, Stats } from "./types";
+import type { Asset, CollectionRef, JobView, Me, Stats } from "./types";
 import type { PartLink, StartResponse } from "./uploader";
 
 export class ApiError extends Error {
@@ -139,6 +139,10 @@ export class Api {
     await this.send(`/api/assets/${assetId}/reanalyze`, "POST");
   }
 
+  jobSummary(): Promise<JobSummary> {
+    return this.json<JobSummary>("/api/admin/jobs");
+  }
+
   async share(assetId: string, libraryId: string): Promise<void> {
     await this.send(`/api/assets/${assetId}/share`, "POST", { library_id: libraryId });
   }
@@ -178,15 +182,26 @@ export function formatBytes(bytes: number): string {
   return `${value.toFixed(value < 10 ? 1 : 0)} ${units[unit]}`;
 }
 
-export function statusLabel(status: string): string {
+export function statusLabel(status: string, job?: JobView | null): string {
+  if (status === "queued" && job && job.status === "queued" && job.attempts > 0) {
+    return `Retrying (attempt ${job.attempts + 1} of ${job.max_attempts})`;
+  }
   const labels: Record<string, string> = {
-    queued: "Analyzing",
+    queued: "Processing",
     ready_for_review: "Ready for review",
     needs_ai_setup: "AI not set up",
-    analysis_error: "Analysis failed",
-    unsupported_format: "Format not supported yet",
+    processing_failed: "Processing failed",
+    invalid_image: "Not a valid image",
     approved: "Approved",
     rejected: "Rejected",
   };
   return labels[status] ?? status.replaceAll("_", " ");
+}
+
+export interface JobSummary {
+  counts: Record<"queued" | "processing" | "completed" | "failed" | "cancelled", number>;
+  oldest_queued_seconds: number | null;
+  outbox_unsent: number;
+  dead_letter_messages: Record<string, number | null>;
+  recent_failures: { job_id: string; asset_id: string | null; error: string | null }[];
 }

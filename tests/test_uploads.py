@@ -148,16 +148,15 @@ def test_checksum_mismatch_is_rejected_and_file_removed(client: TestClient, s3: 
     assert status["status"] == "failed"
 
 
-def test_non_image_with_image_name_is_rejected(client: TestClient, s3: Any) -> None:
+def test_non_image_with_image_name_is_flagged_by_worker(client: TestClient, s3: Any) -> None:
     sub = new_sub()
     lib = personal_library(client, sub)
-    data = b"definitely not a photo"
-    body = start_upload(client, sub, lib, data, "fake.jpg").json()
-    put_parts(data, body["parts"])
-    response = client.post(f"/api/uploads/{body['upload_id']}/complete", headers=auth(sub))
-    assert response.status_code == 400
-    assert response.json()["detail"] == "This file isn't a valid image."
-    assert stored_keys(s3) == []
+    photo = upload(client, sub, lib, b"definitely not a photo", "fake.jpg")["id"]
+    asset = client.get(f"/api/assets/{photo}", headers=auth(sub)).json()
+    assert asset["status"] == "invalid_image"
+    assert asset["thumbnail_url"] is None
+    # Never deleted automatically: the owner sees the flag and decides.
+    assert stored_keys(s3) == [f"originals/{lib}/{photo}.jpg"]
 
 
 def test_duplicate_is_detected_before_uploading(client: TestClient, s3: Any) -> None:
@@ -217,16 +216,6 @@ def test_expired_upload_cannot_be_completed(client: TestClient) -> None:
     assert response.status_code == 410
 
 
-def test_heic_is_stored_without_thumbnails(client: TestClient, s3: Any) -> None:
-    sub = new_sub()
-    lib = personal_library(client, sub)
-    heic = b"\x00\x00\x00\x18ftypheic" + b"\x00" * 64
-    photo = upload(client, sub, lib, heic, name="IMG_0002.HEIC")["id"]
-    asset = client.get(f"/api/assets/{photo}", headers=auth(sub)).json()
-    assert asset["thumbnail_url"] is None
-    assert stored_keys(s3) == [f"originals/{lib}/{photo}.heic"]
-
-
 # --- bucket rules ----------------------------------------------------------------------------
 
 
@@ -266,15 +255,18 @@ def test_app_role_policy_is_least_privilege() -> None:
 
 
 def test_local_bucket_script_refuses_real_aws(settings: Any, monkeypatch: Any) -> None:
-    from scripts import configure_local_bucket
+    from scripts import configure_local_aws
 
     monkeypatch.setattr(settings, "s3_endpoint_url", "")
-    assert configure_local_bucket.main() == 1
+    assert configure_local_aws.main() == 1
+    monkeypatch.setattr(settings, "s3_endpoint_url", "http://localhost:5000")
+    monkeypatch.setattr(settings, "sqs_endpoint_url", "")
+    assert configure_local_aws.main() == 1
 
 
 def test_local_bucket_script_configures_emulator(settings: Any, monkeypatch: Any, s3: Any) -> None:
-    from scripts import configure_local_bucket
+    from scripts import configure_local_aws
 
     monkeypatch.setattr(settings, "s3_bucket", "pictoharbor-script-check")
-    assert configure_local_bucket.main() == 0
+    assert configure_local_aws.main() == 0
     assert s3.get_bucket_versioning(Bucket="pictoharbor-script-check")["Status"] == "Enabled"

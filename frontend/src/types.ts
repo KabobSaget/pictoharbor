@@ -22,10 +22,10 @@ export interface CollectionRef {
 
 export type AssetStatus =
   | "queued"
+  | "processing_failed"
+  | "invalid_image"
   | "ready_for_review"
   | "needs_ai_setup"
-  | "analysis_error"
-  | "unsupported_format"
   | "approved"
   | "rejected";
 
@@ -54,7 +54,16 @@ export interface Asset {
   created_at: string;
   trashed_at: string | null;
   thumbnail_url: string | null;
+  job: JobView | null;
   preview_url: string | null;
+}
+
+export interface JobView {
+  id: string;
+  status: "queued" | "processing" | "completed" | "failed" | "cancelled";
+  attempts: number;
+  max_attempts: number;
+  error: string | null;
 }
 
 export interface Stats {

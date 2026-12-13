@@ -36,8 +36,18 @@ class Settings(BaseSettings):
     # Comma-separated list of browser origins allowed to call the API.
     cors_allowed_origins: str = "http://localhost:5173"
 
-    # none | openai. Amazon Bedrock (Nova Lite) arrives with the SQS workers in Phase 4.
+    # Background jobs (Amazon SQS). Locally, SQS_ENDPOINT_URL points at the moto emulator.
+    sqs_endpoint_url: str = ""  # empty = real AWS
+    queue_prefix: str = "pictoharbor-local"
+    job_max_attempts: int = 3
+    job_retry_delays_seconds: str = "30,120"  # wait before attempt 2, attempt 3
+    job_lease_seconds: int = 300  # a worker's claim on a job; renewed while it works
+    job_heartbeat_seconds: int = 60
+    outbox_sweep_seconds: int = 30
+
+    # none | bedrock | openai. Bedrock (Amazon Nova Lite) is the default in AWS.
     ai_provider: str = "none"
+    bedrock_model_id: str = "us.amazon.nova-lite-v1:0"
     openai_api_key: str = ""
     openai_vision_model: str = "gpt-4.1-mini"
 
@@ -51,6 +61,10 @@ class Settings(BaseSettings):
     @property
     def cognito_issuer(self) -> str:
         return f"https://cognito-idp.{self.cognito_region}.amazonaws.com/{self.cognito_user_pool_id}"
+
+    @property
+    def retry_delays(self) -> list[int]:
+        return [int(x) for x in self.job_retry_delays_seconds.split(",") if x.strip()]
 
     @property
     def cors_origins(self) -> list[str]:

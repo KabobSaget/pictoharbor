@@ -9,10 +9,9 @@ from app.auth.deps import DB, CurrentUser
 from app.core.config import get_settings
 from app.db.models import Collection, CollectionAsset, LibraryShare
 from app.db.session import get_sessionmaker
-from app.services import access
+from app.services import access, jobs
 from app.services import assets as svc
-from app.services.ai import get_provider
-from app.services.analysis import analyze_asset
+from app.services.queues import get_queue_client
 from app.services.storage import get_storage
 
 router = APIRouter(prefix="/api/assets", tags=["assets"])
@@ -47,12 +46,17 @@ def decision(asset_id: uuid.UUID, body: Decision, db: DB, user: CurrentUser) -> 
 
 
 @router.post("/{asset_id}/reanalyze", status_code=202)
-def reanalyze(asset_id: uuid.UUID, background: BackgroundTasks, db: DB, user: CurrentUser) -> dict[str, bool]:
+def reanalyze(asset_id: uuid.UUID, background: BackgroundTasks, db: DB, user: CurrentUser) -> dict[str, object]:
+    """Process the photo again (the Retry button). Also used after AI is switched on."""
     asset = access.get_modifiable_asset(db, user, asset_id)
+    latest = jobs.latest_for_asset(db, asset.id)
+    if latest is not None and latest.status in jobs.ACTIVE:
+        return {"queued": True, "job": jobs.job_view(latest)}  # already waiting or running
     asset.status = "queued"
+    job = jobs.enqueue(db, "process_asset", asset_id=asset.id, library_id=asset.library_id, user_id=user.id)
     db.commit()
-    background.add_task(analyze_asset, asset.id, get_sessionmaker(), get_storage(), get_provider(get_settings()))
-    return {"queued": True}
+    background.add_task(jobs.publish_pending, get_sessionmaker(), get_queue_client())
+    return {"queued": True, "job": jobs.job_view(job)}
 
 
 class ShareRequest(BaseModel):

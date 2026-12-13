@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 
-import { Api, formatBytes } from "./api";
+import { Api, formatBytes, type JobSummary } from "./api";
 import { authConfigured, CALLBACK_PATH, completeSignIn, currentUser, signIn, signOut } from "./auth";
 import { Contact } from "./components/Contact";
 import { PhotoCard } from "./components/PhotoCard";
@@ -15,9 +15,10 @@ const STATUS_FILTERS: [string, string][] = [
   ["", "All photos"],
   ["ready_for_review", "Ready for review"],
   ["approved", "Approved"],
+  ["queued", "Processing"],
+  ["processing_failed", "Processing failed"],
+  ["invalid_image", "Not a valid image"],
   ["needs_ai_setup", "AI not set up"],
-  ["analysis_error", "Analysis failed"],
-  ["queued", "Analyzing"],
 ];
 
 export function App() {
@@ -175,6 +176,11 @@ function LibraryView({ api, me }: { api: Api; me: Me }) {
 
   // Refresh only while something is still being analyzed.
   const analyzing = assets.some((a) => a.status === "queued");
+  const [jobSummary, setJobSummary] = useState<JobSummary | null>(null);
+  useEffect(() => {
+    if (!me.is_admin) return;
+    api.jobSummary().then(setJobSummary, () => setJobSummary(null));
+  }, [api, me.is_admin, assets]);
   useEffect(() => {
     if (!analyzing) return;
     const timer = window.setInterval(() => void load(), 5000);
@@ -223,6 +229,8 @@ function LibraryView({ api, me }: { api: Api; me: Me }) {
       )}
 
       <UploadPanel key={library.id} api={api} library={library} onUploaded={() => void load()} />
+
+      {jobSummary && <JobHealth summary={jobSummary} />}
 
       {message && (
         <div className="notice" role="status">
@@ -327,5 +335,34 @@ function LibraryView({ api, me }: { api: Api; me: Me }) {
         )}
       </section>
     </Shell>
+  );
+}
+
+function JobHealth({ summary }: { summary: JobSummary }) {
+  const deadLetters = Object.values(summary.dead_letter_messages).reduce<number>((n, v) => n + (v ?? 0), 0);
+  const waiting = summary.oldest_queued_seconds;
+  const healthy = summary.counts.failed === 0 && deadLetters === 0 && summary.outbox_unsent === 0;
+  return (
+    <section className={`panel job-health ${healthy ? "ok" : "warn"}`} aria-label="Background processing">
+      <div className="row between">
+        <h2>Background processing</h2>
+        <span className="muted small">Admins only</span>
+      </div>
+      <div className="row small">
+        <span>Waiting: {summary.counts.queued}</span>
+        <span>Working: {summary.counts.processing}</span>
+        <span>Failed: {summary.counts.failed}</span>
+        <span>Dead-letter messages: {deadLetters}</span>
+        <span>Not yet sent to SQS: {summary.outbox_unsent}</span>
+        {waiting !== null && <span>Oldest waiting: {Math.round(waiting / 60)} min</span>}
+      </div>
+      {summary.recent_failures.length > 0 && (
+        <ul className="small muted">
+          {summary.recent_failures.slice(0, 5).map((f) => (
+            <li key={f.job_id}>{f.error ?? "Unknown error"}</li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }

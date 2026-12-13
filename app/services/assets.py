@@ -25,11 +25,12 @@ from app.db.models import (
     Tag,
     User,
 )
+from app.services import jobs
 from app.services.access import FORBIDDEN, NOT_FOUND, LibraryAccess, can_modify_asset
 from app.services.audit import record
 from app.services.storage import S3Storage
 
-REVIEW_PENDING = ("queued", "ready_for_review", "needs_ai_setup", "analysis_error", "unsupported_format")
+REVIEW_PENDING = ("queued", "ready_for_review", "needs_ai_setup", "processing_failed", "invalid_image")
 
 
 def clean_filename(name: str | None) -> str:
@@ -170,6 +171,7 @@ def serialize(
         "created_at": asset.created_at.isoformat(),
         "trashed_at": asset.trashed_at.isoformat() if asset.trashed_at else None,
         **(view_links(db, storage, asset, ttl) if storage else {"thumbnail_url": None, "preview_url": None}),
+        "job": jobs.job_view(jobs.latest_for_asset(db, asset.id)),
     }
 
 
@@ -250,6 +252,7 @@ def unshare(db: Session, user: User, asset: Asset, target: LibraryAccess) -> Non
 def trash(db: Session, user: User, asset: Asset) -> None:
     if asset.trashed_at is None:
         asset.trashed_at = datetime.now(UTC)
+        jobs.cancel_for_asset(db, asset.id)
         record(db, user.id, "asset.trashed", library_id=asset.library_id, target_type="asset", target_id=str(asset.id))
         db.commit()
 

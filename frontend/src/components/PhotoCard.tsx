@@ -32,7 +32,8 @@ export function PhotoCard({ api, asset, library, familyLibrary, onChanged, onErr
   const inTrash = asset.trashed_at !== null;
   const sharedToFamily = familyLibrary ? asset.shared_into.includes(familyLibrary.id) : false;
   const viewingFamily = library.kind === "family";
-  const canReview = asset.can_edit && !inTrash && asset.status !== "queued";
+  const canReview =
+    asset.can_edit && !inTrash && !["queued", "processing_failed", "invalid_image"].includes(asset.status);
 
   return (
     <article className="card" aria-busy={busy}>
@@ -46,10 +47,17 @@ export function PhotoCard({ api, asset, library, familyLibrary, onChanged, onErr
       <div className="content">
         <div className="row between">
           <span className="tag">{asset.category ?? "Unclassified"}</span>
-          <span className={`status ${asset.status}`}>{statusLabel(asset.status)}</span>
+          <span className={`status ${asset.status}`}>{statusLabel(asset.status, asset.job)}</span>
         </div>
         <div className="filename">{asset.display_filename}</div>
-        <p className="desc">{asset.description ?? (asset.status === "queued" ? "Waiting for analysis…" : "")}</p>
+        <p className="desc">{asset.description ??
+            (asset.status === "queued"
+              ? "Making thumbnails and describing this photo…"
+              : asset.status === "processing_failed"
+                ? "Something went wrong while processing this photo. Press Retry to try again."
+                : asset.status === "invalid_image"
+                  ? "This file isn't a readable image. You can move it to Trash."
+                  : "")}</p>
         <div className="muted small">
           {[asset.captured_at?.slice(0, 10), asset.camera, formatBytes(asset.file_size)].filter(Boolean).join(" · ")}
           {!asset.is_mine && viewingFamily && " · shared by family"}
@@ -125,9 +133,9 @@ export function PhotoCard({ api, asset, library, familyLibrary, onChanged, onErr
                   </button>
                 </>
               )}
-              {asset.can_edit && ["needs_ai_setup", "analysis_error"].includes(asset.status) && (
+              {asset.can_edit && ["needs_ai_setup", "processing_failed"].includes(asset.status) && (
                 <button className="btn alt" disabled={busy} onClick={() => run(() => api.reanalyze(asset.id))}>
-                  Retry AI
+                  Retry
                 </button>
               )}
             </>

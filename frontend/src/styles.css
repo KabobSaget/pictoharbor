@@ -73,7 +73,7 @@ h3 { font-size: 15px; margin: 20px 0 6px; }
 }
 .status { font-size: 11px; font-weight: 700; color: #8a641d; }
 .status.approved { color: #20744f; }
-.status.analysis_error, .status.rejected { color: #8c3333; }
+.status.processing_failed, .status.invalid_image, .status.rejected { color: #8c3333; }
 .actions { display: flex; gap: 7px; margin-top: 12px; }
 .actions .btn { flex: 1; padding: 8px; font-size: 12px; }
 .actions.secondary { flex-wrap: wrap; gap: 12px; margin-top: 8px; }
@@ -89,3 +89,5 @@ h2 { font-size: 18px; margin: 0 0 8px; }
 .upload progress { width: 100%; height: 8px; margin: 6px 0; accent-color: #245d83; }
 .upload.error progress { accent-color: #8c3333; }
 .upload.done progress, .upload.duplicate progress { accent-color: #20744f; }
+.job-health .row { gap: 18px; }
+.job-health.warn { border-color: #e6b8b8; background: #fdf6f6; }

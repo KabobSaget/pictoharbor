@@ -25,8 +25,11 @@ PictoHarbor uses **PostgreSQL 16** with **SQLAlchemy 2.x** models (`app/db/model
 | `upload_parts` | The SHA-256 of each upload part, signed into its S3 upload link (Phase 3) |
 | `storage_locations` | Where each photo's files live in S3: original, 400 px and 1,600 px thumbnails, storage class (Phase 3) |
 
-Background jobs, the transactional outbox and NAS import tables arrive in Phases 4 and 6
-as new migrations.
+| `jobs` | Background work: kind, photo, status, attempts, last error, worker claim, next retry time (Phase 4) |
+| `outbox_events` | Transactional outbox: job messages waiting to be sent to SQS (Phase 4) |
+
+`ai_analyses.job_id` is unique, so a duplicated job can never save the same result twice.
+NAS import tables arrive in Phase 6.
 
 **Tenant isolation:** every photo, tag, collection and preset has a `library_id`. All
 queries go through `app/services/access.py`, which only returns rows from libraries the

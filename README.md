@@ -4,9 +4,8 @@ A private family photo library with AI descriptions, filename suggestions, revie
 approval, collections and search. Each person has a private library, and the family
 shares one library called **The Snow Globe**.
 
-> **Status: Production Foundation, Phase 3 of 6 (private photo storage).**
-> Not ready for public hosting yet. Until Phase 4, thumbnails and AI analysis still run
-> inside the API process instead of dedicated SQS workers.
+> **Status: Production Foundation, Phase 4 of 6 (background workers).**
+> Not ready for public hosting yet: AWS infrastructure and deployment come in Phase 5.
 
 ## What works today
 
@@ -17,6 +16,10 @@ shares one library called **The Snow Globe**.
   photo): progress bars, pause and resume, automatic retries, and duplicates skipped before
   uploading. Each file is checked with SHA-256 and confirmed to be a real image.
 - Thumbnails (400 px and 1,600 px WebP) for fast browsing; originals download on request.
+- Background processing with Amazon SQS workers: retries (30 s, then 2 min), dead-letter
+  queues, a transactional outbox, and a Retry button if processing fails. See [WORKERS.md](WORKERS.md).
+- iPhone HEIC/HEIF photos get thumbnails and AI analysis.
+- AI descriptions with Amazon Bedrock (Nova Lite) in AWS; OpenAI or "no AI" also supported.
 - Reads the EXIF capture date and camera, and detects duplicates (SHA-256) within each library.
 - AI description, category, tags, visible text, confidence and a suggested filename
   (stored with provider, model and prompt version).
@@ -42,7 +45,7 @@ shares one library called **The Snow Globe**.
 | Abandoned uploads | Removed after 3 days |
 | Largest photo | 100 MB |
 
-The same rules are applied to the local emulator by `python -m scripts.configure_local_bucket`
+The same rules are applied to the local emulator by `python -m scripts.configure_local_aws`
 (it refuses to run against real AWS) and will be written in Terraform in Phase 5.
 
 ## Installable app and contact page
@@ -89,8 +92,8 @@ Requirements: Docker Desktop, or Python 3.12+, Node 22 and PostgreSQL 16.
    ```
 3. Open http://localhost:5173 and sign in.
 
-The local stack includes a free S3 emulator (moto) on port 5000. Photos you upload locally
-live only in memory and disappear when the emulator restarts.
+The local stack includes a free S3 and SQS emulator (moto) on port 5000 and a background
+worker. Photos and queued jobs live only in memory and disappear when the emulator restarts.
 
 Without Docker:
 
@@ -127,6 +130,7 @@ tests/        Backend tests (run against real PostgreSQL)
 More documentation:
 
 - [DATABASE.md](DATABASE.md): schema, migrations, rollback, backup and restore
+- [WORKERS.md](WORKERS.md): background jobs, retries, failure recovery
 - [CHANGELOG.md](CHANGELOG.md): what changed in each release
 - [CONTRIBUTING.md](CONTRIBUTING.md): how to propose changes
 - [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md): Contributor Covenant 3.0

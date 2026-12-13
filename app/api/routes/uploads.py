@@ -11,8 +11,8 @@ from app.db.session import get_sessionmaker
 from app.services import access
 from app.services import assets as catalog
 from app.services import uploads as svc
-from app.services.ai import get_provider
-from app.services.analysis import analyze_asset
+from app.services.jobs import publish_pending
+from app.services.queues import get_queue_client
 from app.services.storage import get_storage
 
 router = APIRouter(prefix="/api", tags=["uploads"])
@@ -106,8 +106,8 @@ def complete(upload_id: uuid.UUID, background: BackgroundTasks, db: DB, user: Cu
     session = svc.get_session(db, user, upload_id)
     asset, duplicate = svc.complete_upload(db, storage, user, session)
     if not duplicate:
-        # Development only: replaced by SQS workers in Phase 4.
-        background.add_task(analyze_asset, asset.id, get_sessionmaker(), storage, get_provider(get_settings()))
+        # Send the new job to SQS right away; the outbox sweep retries if SQS is unavailable.
+        background.add_task(publish_pending, get_sessionmaker(), get_queue_client())
     return {
         "duplicate": duplicate,
         "asset": catalog.serialize(db, user, asset, storage, get_settings().view_url_ttl_seconds),

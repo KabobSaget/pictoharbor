@@ -1,16 +1,19 @@
-"""Run AI analysis for one photo and store the results.
+"""Process one photo in a background worker: check it, read EXIF, make thumbnails,
+run AI analysis, and store the results.
 
-Phase 2 still calls this from FastAPI BackgroundTasks for local development only.
-Phase 4 moves it to dedicated SQS workers (durable, retried, idempotent).
+Network work (S3, AI) happens first; all database changes are made in the caller's
+transaction together with marking the job completed, so a retried or duplicated job
+can never save results twice.
 """
 
 import logging
 import uuid
 from datetime import datetime
+from pathlib import PurePath
 
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session
 
 from app.db.models import (
     AIAnalysis,
@@ -19,12 +22,14 @@ from app.db.models import (
     AssetTag,
     Category,
     FilenameSuggestion,
+    Job,
     NamingPreset,
+    StorageLocation,
     Tag,
 )
-from app.services.ai import PROMPT_VERSION, AIProvider, AnalysisResult, ProviderError
-from app.services.media import UNDECODABLE_EXTENSIONS
-from app.services.storage import S3Storage
+from app.services.ai import PROMPT_VERSION, AIProvider, AnalysisResult
+from app.services.media import InvalidImage, inspect_image, make_derivatives
+from app.services.storage import DERIVATIVE_SIZES, DERIVATIVE_STORAGE_CLASS, S3Storage, derivative_key
 
 log = logging.getLogger(__name__)
 
@@ -43,9 +48,12 @@ def render_filename(pattern: str, *, when: datetime, subject: str, category: str
     return f"{name}{extension}"[:255]
 
 
-def apply_result(db: Session, asset: Asset, result: AnalysisResult, provider: AIProvider) -> None:
+def apply_result(
+    db: Session, asset: Asset, result: AnalysisResult, provider: AIProvider, job_id: uuid.UUID | None = None
+) -> None:
     analysis = AIAnalysis(
         asset_id=asset.id,
+        job_id=job_id,
         provider=provider.name,
         model_id=provider.model_id,
         prompt_version=PROMPT_VERSION,
@@ -93,36 +101,59 @@ def apply_result(db: Session, asset: Asset, result: AnalysisResult, provider: AI
     asset.status = "ready_for_review"
 
 
-def analyze_asset(
-    asset_id: uuid.UUID,
-    sessions: sessionmaker[Session],
-    storage: S3Storage,
-    provider: AIProvider | None,
-) -> None:
-    with sessions() as db:
-        asset = db.get(Asset, asset_id)
-        if asset is None or asset.trashed_at is not None:
-            return
-        extension = "." + asset.storage_key.rsplit(".", 1)[-1]
-        if extension in UNDECODABLE_EXTENSIONS:
-            asset.status = "unsupported_format"
-        elif provider is None:
-            asset.status = "needs_ai_setup"
-        else:
-            try:
-                result = provider.analyze(storage.read(asset.storage_key), asset.mime_type or "image/jpeg")
-                apply_result(db, asset, result, provider)
-            except ProviderError as exc:
-                log.warning("AI analysis failed for asset %s: %s", asset.id, exc)
-                db.add(
-                    AIAnalysis(
-                        asset_id=asset.id,
-                        provider=provider.name,
-                        model_id=provider.model_id,
-                        prompt_version=PROMPT_VERSION,
-                        status="failed",
-                        error_message=str(exc)[:500],
-                    )
+def process_asset(db: Session, storage: S3Storage, provider: AIProvider | None, job: Job) -> str:
+    """Handle a `process_asset` job. Returns a short outcome. Raises to trigger a retry."""
+    asset = db.get(Asset, job.asset_id) if job.asset_id else None
+    if asset is None or asset.trashed_at is not None:
+        return "cancelled"
+
+    data = storage.read(asset.storage_key)
+    extension = PurePath(asset.storage_key).suffix.lower()
+    try:
+        info = inspect_image(data, extension)
+    except InvalidImage:
+        asset.status = "invalid_image"  # kept for its owner to review and delete; never auto-deleted
+        return "invalid_image"
+
+    meta = db.get(AssetMetadata, asset.id)
+    if meta is None:
+        meta = AssetMetadata(asset_id=asset.id)
+        db.add(meta)
+    meta.captured_at = info.captured_at
+    meta.camera_make = info.camera_make
+    meta.camera_model = info.camera_model
+    meta.width = info.width
+    meta.height = info.height
+    meta.exif = info.exif
+    if info.mime_type:
+        asset.mime_type = info.mime_type
+
+    # Thumbnails: rewriting the same keys is harmless, so a retried job just overwrites them.
+    existing = set(db.scalars(select(StorageLocation.kind).where(StorageLocation.asset_id == asset.id)).all())
+    derivatives = make_derivatives(data, DERIVATIVE_SIZES)
+    for kind, blob in derivatives.items():
+        key = derivative_key(asset.library_id, asset.id, kind)
+        storage.put(key, blob, "image/webp")
+        if kind not in existing:
+            db.add(
+                StorageLocation(
+                    asset_id=asset.id,
+                    kind=kind,
+                    bucket=storage.bucket,
+                    key=key,
+                    storage_class=DERIVATIVE_STORAGE_CLASS,
+                    size=len(blob),
+                    content_type="image/webp",
                 )
-                asset.status = "analysis_error"
-        db.commit()
+            )
+    db.flush()
+
+    if provider is None:
+        asset.status = "needs_ai_setup"
+        return "needs_ai_setup"
+
+    # The AI sees the 1,600 px WebP copy: smaller, cheaper, and works for every source format.
+    ai_image, ai_type = (derivatives["large"], "image/webp") if "large" in derivatives else (data, asset.mime_type)
+    result = provider.analyze(ai_image, ai_type or "image/jpeg")  # ProviderError -> retry
+    apply_result(db, asset, result, provider, job_id=job.id)
+    return "analyzed"

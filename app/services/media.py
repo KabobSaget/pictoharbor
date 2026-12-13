@@ -5,12 +5,14 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
+import pillow_heif
 from PIL import ExifTags, Image, ImageOps, UnidentifiedImageError
 
-# File types the uploader accepts. HEIC/HEIF are stored but not decoded until a
-# tested decoder is added (Phase 4), so they get the "unsupported_format" status.
+# HEIC/HEIF (iPhone photos) are decoded with pillow-heif.
+pillow_heif.register_heif_opener()
+
+# File types the uploader accepts.
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".tif", ".tiff", ".heic", ".heif"}
-UNDECODABLE_EXTENSIONS = {".heic", ".heif"}
 
 # Refuse images that would expand to more than ~90 megapixels (decompression bombs).
 Image.MAX_IMAGE_PIXELS = 90_000_000
@@ -21,6 +23,7 @@ _FORMAT_TO_MIME = {
     "WEBP": "image/webp",
     "GIF": "image/gif",
     "TIFF": "image/tiff",
+    "HEIF": "image/heic",
 }
 
 _EXIF_KEEP = {"Make", "Model", "DateTimeOriginal", "DateTime", "LensModel", "Orientation", "Software"}
@@ -47,10 +50,8 @@ def _heif_signature(data: bytes) -> bool:
 
 def inspect_image(data: bytes, extension: str) -> ImageInfo:
     """Check the bytes really are an image of an accepted type and read its metadata."""
-    if extension in UNDECODABLE_EXTENSIONS:
-        if not _heif_signature(data):
-            raise InvalidImage("not a HEIC/HEIF image")
-        return ImageInfo(mime_type="image/heic" if extension == ".heic" else "image/heif")
+    if extension in {".heic", ".heif"} and not _heif_signature(data):
+        raise InvalidImage("not a HEIC/HEIF image")
     try:
         with Image.open(io.BytesIO(data)) as im:
             im.verify()

@@ -38,6 +38,8 @@ os.environ.update(
         "AI_PROVIDER": "none",
         "S3_ENDPOINT_URL": S3_ENDPOINT,
         "S3_BUCKET": TEST_BUCKET,
+        "SQS_ENDPOINT_URL": S3_ENDPOINT,
+        "QUEUE_PREFIX": "pictoharbor-test",
         "AWS_ACCESS_KEY_ID": "test",
         "AWS_SECRET_ACCESS_KEY": "test",
         "AWS_DEFAULT_REGION": "us-west-2",
@@ -57,10 +59,15 @@ from sqlalchemy import text  # noqa: E402
 from app.auth.cognito import CognitoTokenVerifier  # noqa: E402
 from app.auth.deps import get_verifier  # noqa: E402
 from app.core.config import get_settings  # noqa: E402
-from app.db.session import get_engine  # noqa: E402
+from app.db.session import get_engine, get_sessionmaker  # noqa: E402
 from app.main import app  # noqa: E402
+from app.services.ai import AIProvider  # noqa: E402
+from app.services.jobs import publish_pending  # noqa: E402
+from app.services.queues import QUEUES, get_queue_client, make_sqs_client, queue_name  # noqa: E402
 from app.services.s3_setup import configure_bucket  # noqa: E402
+from app.services.sqs_setup import configure_queues  # noqa: E402
 from app.services.storage import get_storage, make_client  # noqa: E402
+from worker.runner import Worker  # noqa: E402
 
 ISSUER = "https://cognito-idp.us-west-2.amazonaws.com/us-west-2_TESTPOOL"
 CLIENT_ID = "test-client-id"
@@ -127,6 +134,13 @@ def jpeg_bytes(color: str = "red", size: tuple[int, int] = (64, 48), taken: str 
     return buf.getvalue()
 
 
+def heic_bytes(color: str = "orange", size: tuple[int, int] = (320, 240)) -> bytes:
+    """A real HEIC photo, like an iPhone makes."""
+    buf = io.BytesIO()
+    Image.new("RGB", size, color).save(buf, format="HEIF")
+    return buf.getvalue()
+
+
 @pytest.fixture(scope="session", autouse=True)
 def migrated_database() -> None:
     cfg = Config(str(ROOT / "alembic.ini"))
@@ -153,6 +167,7 @@ def s3_server() -> Iterator[None]:
     server = ThreadedMotoServer(ip_address="127.0.0.1", port=S3_PORT, verbose=False)
     server.start()
     get_storage.cache_clear()
+    get_queue_client.cache_clear()
     yield
     server.stop()
 
@@ -184,6 +199,46 @@ def bucket(s3_server: None) -> Iterator[None]:
     ]
     if doomed:
         client.delete_objects(Bucket=TEST_BUCKET, Delete={"Objects": doomed})
+
+
+@pytest.fixture(autouse=True)
+def queues(s3_server: None) -> Iterator[Any]:
+    client = make_sqs_client(S3_ENDPOINT, "us-west-2")
+    configure_queues(client, "pictoharbor-test")
+    yield client
+    # Fresh queues for every test (SQS allows only one purge a minute).
+    for queue in QUEUES:
+        for dead_letter in (False, True):
+            url = client.get_queue_url(QueueName=queue_name("pictoharbor-test", queue, dead_letter=dead_letter))
+            client.delete_queue(QueueUrl=url["QueueUrl"])
+
+
+class JobRunner:
+    """Runs the real worker against the emulated queues, synchronously, for tests."""
+
+    def __init__(self) -> None:
+        self.provider: AIProvider | None = None
+
+    def worker(self, **kwargs: Any) -> Worker:
+        return Worker(get_sessionmaker(), get_queue_client(), get_storage(), self.provider, get_settings(), **kwargs)
+
+    def run(self, worker: Worker | None = None) -> int:
+        publish_pending(get_sessionmaker(), get_queue_client())
+        worker = worker or self.worker()
+        total = 0
+        while handled := worker.poll_once(wait_seconds=0):
+            total += handled
+        return total
+
+
+RUNNER = JobRunner()
+
+
+@pytest.fixture(autouse=True)
+def jobs_runner() -> Iterator[JobRunner]:
+    RUNNER.provider = None
+    yield RUNNER
+    RUNNER.provider = None
 
 
 def stored_keys(client: Any) -> list[str]:
@@ -261,6 +316,7 @@ def upload(client: TestClient, sub: str, library_id: str, data: bytes, name: str
     done = client.post(f"/api/uploads/{body['upload_id']}/complete", headers=auth(sub))
     assert done.status_code == 200, done.text
     result = done.json()
+    RUNNER.run()  # the background worker processes the new photo
     return {
         "id": result["asset"]["id"],
         "duplicate": result["duplicate"],

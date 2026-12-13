@@ -1,4 +1,4 @@
-# Local development only. Free, no AWS resources: PostgreSQL + S3 emulator + API + web app.
+# Local development only. Free, no AWS resources: PostgreSQL + S3/SQS emulator + API + worker + web app.
 services:
   db:
     image: postgres:16-alpine
@@ -16,7 +16,7 @@ services:
       retries: 10
 
   s3:
-    # moto: free, open-source S3 emulator. Photos live in memory and vanish when it restarts.
+    # moto: free, open-source S3 and SQS emulator. Data lives in memory and vanishes when it restarts.
     image: motoserver/moto:5.2.7
     ports:
       - "127.0.0.1:5000:5000"
@@ -32,9 +32,10 @@ services:
       S3_ENDPOINT_URL: http://s3:5000
       S3_PUBLIC_ENDPOINT_URL: http://localhost:5000
       S3_BUCKET: pictoharbor-local
+      SQS_ENDPOINT_URL: http://s3:5000
       AWS_ACCESS_KEY_ID: local-only
       AWS_SECRET_ACCESS_KEY: local-only
-    command: sh -c "python -m scripts.configure_local_bucket && alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000"
+    command: sh -c "python -m scripts.configure_local_aws && alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000"
     ports:
       - "127.0.0.1:8000:8000"
     depends_on:
@@ -42,6 +43,25 @@ services:
         condition: service_healthy
       s3:
         condition: service_started
+
+  worker:
+    build: .
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DATABASE_URL: postgresql+psycopg://pictoharbor:pictoharbor@db:5432/pictoharbor
+      S3_ENDPOINT_URL: http://s3:5000
+      S3_BUCKET: pictoharbor-local
+      SQS_ENDPOINT_URL: http://s3:5000
+      AWS_ACCESS_KEY_ID: local-only
+      AWS_SECRET_ACCESS_KEY: local-only
+    command: python -m worker
+    stop_grace_period: 2m  # lets the job in progress finish
+    healthcheck:
+      disable: true
+    depends_on:
+      - api
 
   web:
     image: node:22-alpine

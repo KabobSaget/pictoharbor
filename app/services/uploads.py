@@ -6,13 +6,13 @@
              part's checksum).
 2. upload:   the browser PUTs the parts to S3. Lost parts can be retried; expired links
              can be refreshed; a reloaded page can pick up where it stopped.
-3. complete: the API joins the parts, re-reads the file to confirm the whole-file SHA-256
-             and that it is a real image, then records the photo and makes thumbnails.
+3. complete: the API joins the parts, streams the file to confirm the whole-file SHA-256,
+             records the photo and queues a background job (through the transactional
+             outbox) that checks the image, makes thumbnails and runs AI analysis.
 """
 
 import base64
 import binascii
-import hashlib
 import math
 import re
 import uuid
@@ -27,19 +27,13 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
-from app.db.models import Asset, AssetMetadata, StorageLocation, UploadPart, UploadSession, User
+from app.db.models import Asset, StorageLocation, UploadPart, UploadSession, User
+from app.services import jobs
 from app.services.access import NOT_FOUND, LibraryAccess
 from app.services.assets import clean_filename
 from app.services.audit import record
-from app.services.media import IMAGE_EXTENSIONS, InvalidImage, inspect_image, make_derivatives
-from app.services.storage import (
-    DERIVATIVE_SIZES,
-    DERIVATIVE_STORAGE_CLASS,
-    ORIGINAL_STORAGE_CLASS,
-    S3Storage,
-    derivative_key,
-    original_key,
-)
+from app.services.media import IMAGE_EXTENSIONS
+from app.services.storage import ORIGINAL_STORAGE_CLASS, S3Storage, original_key
 
 SHA256_HEX = re.compile(r"^[0-9a-f]{64}$")
 MAX_PARTS = 10_000
@@ -228,44 +222,12 @@ def complete_upload(db: Session, storage: S3Storage, user: User, session: Upload
         raise HTTPException(status.HTTP_409_CONFLICT, f"{len(missing)} part(s) still need to be uploaded.")
     storage.complete_multipart(session.s3_key, session.s3_upload_id, parts)
 
-    data = storage.read(session.s3_key)
-    if len(data) != session.size or hashlib.sha256(data).hexdigest() != session.sha256:
+    # Integrity: stream the stored file and compare it with what the browser declared.
+    digest, size = storage.sha256_and_size(session.s3_key)
+    if size != session.size or digest != session.sha256:
         raise _fail(db, storage, session, "The uploaded file didn't match its checksum. Please try again.")
-    extension = PurePath(session.filename).suffix.lower()
-    try:
-        info = inspect_image(data, extension)
-    except InvalidImage:
-        raise _fail(db, storage, session, "This file isn't a valid image.") from None
 
-    derivatives = make_derivatives(data, DERIVATIVE_SIZES)
-    keys_written: list[str] = []
-    locations = [
-        StorageLocation(
-            asset_id=session.asset_id,
-            kind="original",
-            bucket=storage.bucket,
-            key=session.s3_key,
-            storage_class=ORIGINAL_STORAGE_CLASS,
-            size=session.size,
-            content_type=info.mime_type or session.content_type,
-        )
-    ]
-    for kind, blob in derivatives.items():
-        key = derivative_key(session.library_id, session.asset_id, kind)
-        storage.put(key, blob, "image/webp")
-        keys_written.append(key)
-        locations.append(
-            StorageLocation(
-                asset_id=session.asset_id,
-                kind=kind,
-                bucket=storage.bucket,
-                key=key,
-                storage_class=DERIVATIVE_STORAGE_CLASS,
-                size=len(blob),
-                content_type="image/webp",
-            )
-        )
-
+    # Reading the image, thumbnails and AI analysis happen in the background worker.
     asset = Asset(
         id=session.asset_id,
         library_id=session.library_id,
@@ -273,21 +235,26 @@ def complete_upload(db: Session, storage: S3Storage, user: User, session: Upload
         original_filename=session.filename,
         display_filename=session.filename,
         storage_key=session.s3_key,
-        mime_type=info.mime_type or session.content_type,
+        mime_type=session.content_type,
         file_size=session.size,
         sha256=session.sha256,
         status="queued",
     )
-    asset.asset_metadata = AssetMetadata(
-        captured_at=info.captured_at,
-        camera_make=info.camera_make,
-        camera_model=info.camera_model,
-        width=info.width,
-        height=info.height,
-        exif=info.exif,
-    )
     db.add(asset)
-    db.add_all(locations)
+    db.flush()
+    db.add(
+        StorageLocation(
+            asset_id=session.asset_id,
+            kind="original",
+            bucket=storage.bucket,
+            key=session.s3_key,
+            storage_class=ORIGINAL_STORAGE_CLASS,
+            size=session.size,
+            content_type=session.content_type,
+        )
+    )
+    # Transactional outbox: the job and its message are saved together with the photo.
+    jobs.enqueue(db, "process_asset", asset_id=asset.id, library_id=session.library_id, user_id=user.id)
     session.status = "completed"
     session.completed_at = datetime.now(UTC)
     record(db, user.id, "asset.uploaded", library_id=session.library_id, target_type="asset", target_id=str(asset.id))
@@ -296,7 +263,7 @@ def complete_upload(db: Session, storage: S3Storage, user: User, session: Upload
     except IntegrityError:
         # The same photo finished uploading in another tab first: keep that one.
         db.rollback()
-        storage.delete_many([session.s3_key, *keys_written])
+        storage.delete_many([session.s3_key])
         stored = db.get(UploadSession, session.id)
         if stored is not None:
             stored.status = "completed"
