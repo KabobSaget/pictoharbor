@@ -1,92 +1,148 @@
-# PictoHarbor — Phase 1–4 Web MVP
+# PictoHarbor
 
-A starter implementation of an AI photo librarian: upload, metadata extraction, AI descriptions/classification, filename proposals, human review, logical collections, and text-based catalog search.
+A private family photo library with AI descriptions, filename suggestions, review and
+approval, collections and search. Each person has a private library, and the family
+shares one library called **The Snow Globe**.
 
-## Current MVP scope
+> **Status: Production Foundation, Phase 5 of 6 (free self-hosted deployment).**
+> Runs on the family's Linux PC with free, open-source software; see [SELF_HOSTING.md](SELF_HOSTING.md).
 
-- Browser upload of up to 100 images per batch.
-- Original files preserved under generated storage keys.
-- SHA-256 exact duplicate detection.
-- Basic EXIF capture date and camera metadata extraction.
-- Background AI analysis through the OpenAI vision-capable API.
-- AI-generated description, category, tags, visible text, confidence, and filename proposal.
-- Review / approve / reject workflow.
-- Logical collection assignment.
-- Search over filename, description, category, tags, and OCR text returned by the vision model.
-- Local development storage and SQLite.
-- Optional S3-compatible original-file storage using `STORAGE_BACKEND=s3`, `S3_BUCKET`, `AWS_REGION`, and standard AWS credentials. S3 uploads use server-side AES-256 encryption.
+## What works today
 
-## Important implementation boundaries
+- Sign-in through **Amazon Cognito** (managed login, MFA, password recovery; invite-only).
+  PictoHarbor never sees passwords.
+- Every user gets **My Library** (private) and membership in **The Snow Globe** (shared).
+- Resumable uploads straight from the browser to **private photo storage** (Garage when
+  self-hosted, or Amazon S3; up to 100 MB per
+  photo): progress bars, pause and resume, automatic retries, and duplicates skipped before
+  uploading. Each file is checked with SHA-256 and confirmed to be a real image.
+- Thumbnails (400 px and 1,600 px WebP) for fast browsing; originals download on request.
+- Background processing with SQS-compatible queues (ElasticMQ self-hosted) and workers: retries (30 s, then 2 min), dead-letter
+  queues, a transactional outbox, and a Retry button if processing fails. See [WORKERS.md](WORKERS.md).
+- iPhone HEIC/HEIF photos get thumbnails and AI analysis.
+- AI descriptions with a free local model through **Ollama** (Qwen2.5-VL 3B by default);
+  Amazon Bedrock, OpenAI or "no AI" also supported.
+- Reads the EXIF capture date and camera, and detects duplicates (SHA-256) within each library.
+- AI description, category, tags, visible text, confidence and a suggested filename
+  (stored with provider, model and prompt version).
+- Review: approve (rename the display name, file into a collection) or reject. Originals
+  are never renamed or changed.
+- Search by filename, description, tags, visible text and category. The web app filters by
+  status and collection; the API also filters by category.
+- Share your photos to The Snow Globe, or remove them again (your original is kept).
+- **Trash → Delete forever** to free storage. Nothing is ever deleted automatically.
+- Account deletion (`POST /api/me/delete`, API only for now) removes everything the user
+  uploaded. An admin then removes the person's login in Cognito (to be automated later).
 
-This is a runnable development MVP, not a production SaaS release. The development default uses local file storage and SQLite. An S3-compatible original-file storage path is included and can be enabled with environment variables. Managed PostgreSQL, authentication/tenant isolation, vector semantic search, mobile clients, desktop NAS agent, and Tailscale integration remain production/development tasks.
+## Photo storage
 
-Approval updates the catalog's display filename and logical collection. It does not rename or overwrite the immutable original object. This is intentional for safety; production export/sync workers can materialize approved names into user-selected destinations.
+| Rule | Setting |
+|---|---|
+| Public access | All four S3 Block Public Access settings on; no ACLs (bucket owner enforced) |
+| Encryption | SSE-S3 (AES-256) at rest; HTTPS-only bucket policy in AWS |
+| Access | Only the API/worker roles (`app/services/s3_setup.py: app_access_policy`); people get 15-minute upload links and 5-minute view links |
+| Originals | Never overwritten; S3 Intelligent-Tiering |
+| Thumbnails | S3 Standard (can be regenerated) |
+| Deleted photos | "Delete forever" removes the file; a hidden copy is kept 30 days, then removed |
+| Abandoned uploads | Removed after 3 days |
+| Largest photo | 100 MB |
 
-## Run locally
+The same rules are applied to the local emulator by `python -m scripts.configure_local_aws`
+(it refuses to run against real AWS). The table describes Amazon S3; the self-hosted
+Garage differences are listed in [SELF_HOSTING.md](SELF_HOSTING.md).
 
-Requires Python 3.11+.
+## Installable app and contact page
+
+- **Install it like an app** on Android, iPhone, iPad and Windows: in Chrome or Edge choose
+  **Install app** in the PictoHarbor header (or the browser's install icon); on iPhone/iPad
+  use Safari's **Share → Add to Home Screen**. Installing needs HTTPS, so it works once the
+  site is published at `pictoharbor.pixelpeaktools.com` or on `localhost`.
+- The app caches only its own screens and icons. Photos and API data are never stored offline.
+- **Contact page** (`/contact`, no sign-in needed): links to the GitHub issue forms, private
+  security reporting, and public comments through [giscus](https://giscus.app), stored in
+  this repo's GitHub Discussions (**Announcements** category). Discussions and the giscus app
+  are on for `KabobSaget/pictoharbor`; the IDs are built in (see `frontend/.env.example` to
+  override them or turn comments off).
+- **Issue forms** for bug reports and feature requests live in `.github/ISSUE_TEMPLATE/` and
+  appear on GitHub once this work is merged into `main`.
+
+## Who can do what
+
+| Action | Private library | The Snow Globe |
+|---|---|---|
+| See photos | Owner only | Every family member |
+| Upload | Owner | Every family member |
+| Approve, reject, rename, retry AI | Owner | The photo's uploader, or a family admin |
+| Add to a collection | Owner | Every family member |
+| Move to Trash / delete forever | Owner | The photo's uploader, or a family admin |
+| Remove a shared photo from The Snow Globe | — | The person who shared it, the photo's owner, or a family admin |
+
+Family admins are the members of the Cognito group `pictoharbor-admins`. Anything you
+aren't allowed to see is answered with "Not found", so photo IDs can't be guessed.
+
+## Local development (free, no AWS costs)
+
+Requirements: Docker Desktop, or Python 3.12+, Node 22 and PostgreSQL 16.
+
+1. Copy the settings files, then fill in the Cognito dev pool IDs (ask the project owner):
+   ```bash
+   cp .env.example .env
+   cp frontend/.env.example frontend/.env.local
+   ```
+2. Start everything:
+   ```bash
+   docker compose up --build
+   ```
+3. Open http://localhost:5173 and sign in.
+
+The local stack includes a free S3 and SQS emulator (moto) on port 5000 and a background
+worker. Photos and queued jobs live only in memory and disappear when the emulator restarts.
+
+Without Docker:
 
 ```bash
-python -m venv .venv
-# Windows:
-.venv\Scripts\activate
-# macOS/Linux:
-source .venv/bin/activate
-
-pip install -r requirements.txt
-cp .env.example .env
+python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
+pip install -r requirements-dev.txt
+alembic upgrade head
+uvicorn app.main:app --reload            # API on :8000 (docs at /docs)
+cd frontend && npm ci && npm run dev     # web app on :5173
 ```
 
-Add an OpenAI API key to `.env` to enable AI image analysis. To use cloud object storage, set `STORAGE_BACKEND=s3`, configure `S3_BUCKET` and `AWS_REGION`, and provide AWS credentials through your deployment's secret manager or environment. Without it, uploads are retained and appear as `needs_ai_setup`; add the key and use Retry AI.
-
-Start:
+## Tests and checks
 
 ```bash
-uvicorn app.main:app --reload
+# Backend (needs a PostgreSQL database for tests)
+export TEST_DATABASE_URL=postgresql+psycopg://postgres:postgres@localhost:5432/pictoharbor_test
+ruff format --check . && ruff check . && mypy app tests && pytest -q && pip-audit -r requirements.txt
+
+# Frontend
+cd frontend && npm run lint && npm run typecheck && npm test && npm run build && npm audit
 ```
 
-Open http://localhost:8000
+GitHub Actions runs all of these on every pull request (`.github/workflows/ci.yml`).
 
-## Docker
+## Project layout
 
-```bash
-cp .env.example .env
-docker compose up --build
+```
+app/          FastAPI backend: api/ routes, auth/ (Cognito), core/ settings, db/ models, services/
+migrations/   Alembic database migrations (see DATABASE.md)
+frontend/     React + TypeScript web app (Vite)
+tests/        Backend tests (run against real PostgreSQL)
 ```
 
-Open http://localhost:8000
+More documentation:
 
-## Test the workflow
+- [DATABASE.md](DATABASE.md): schema, migrations, rollback, backup and restore
+- [SELF_HOSTING.md](SELF_HOSTING.md): free setup on the family server
+- [RUNBOOK.md](RUNBOOK.md): what to do when something goes wrong
+- [WORKERS.md](WORKERS.md): background jobs, retries, failure recovery
+- [CHANGELOG.md](CHANGELOG.md): what changed in each release
+- [CONTRIBUTING.md](CONTRIBUTING.md): how to propose changes
+- [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md): Contributor Covenant 3.0
 
-1. Upload up to 100 supported photographs.
-2. Wait for background analysis.
-3. Review the proposed filename, category, description, and tags.
-4. Edit the proposed filename or collection.
-5. Approve or reject.
-6. Search by a subject, category, description, tag, or visible text.
-
-API docs: http://localhost:8000/docs
-
-## AI behavior
-
-The AI adapter sends the selected image to the configured provider. Do not enable cloud analysis for sensitive photos unless you have reviewed the provider's data handling and your account settings. HEIC/HEIF provider conversion is not implemented in this MVP; convert those files to JPEG or add a tested HEIF decoder/conversion stage before enabling analysis for them.
-
-## Production work required before real personal-library use
-
-1. Add authentication and strict per-user/library authorization.
-2. Replace local originals with private S3 buckets, multipart uploads, signed URLs, encryption and lifecycle policies.
-3. Move from SQLite to managed PostgreSQL; add migrations.
-4. Move background tasks to durable Celery/SQS workers.
-5. Add rate limits, quotas, malware/content validation, file size policies and upload abuse protection.
-6. Add robust RAW/HEIC decoding and thumbnail generation.
-7. Add vector embeddings and pgvector semantic retrieval.
-8. Add a secure Tailscale-aware desktop NAS connector. It should run on a trusted machine already on the user's tailnet, read selected NAS folders, and upload via authenticated HTTPS. Never expose SMB to the public internet or place Tailscale auth keys in the cloud web service.
-9. Add tests, observability, backup/restore drills, privacy controls, export/delete workflows and security review.
-
-## Tailscale NAS design
-
-The NAS connector is a separate local agent. It accesses NAS shares over the user's existing Tailscale network, watches or scans user-selected directories, computes hashes locally, and transfers approved imports to the cloud using short-lived upload authorization. The cloud application never mounts the NAS directly.
+Dependabot (`.github/dependabot.yml`) opens weekly pull requests to keep Python, npm,
+GitHub Actions and Docker dependencies up to date.
 
 ## License
 
-Private project starter. Add an explicit license before distributing.
+Private project. Add an explicit license before distributing.

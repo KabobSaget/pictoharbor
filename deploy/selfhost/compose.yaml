@@ -1,0 +1,108 @@
+# Self-hosted PictoHarbor for the family server (Linux PC). All free, open-source software.
+# Start with ./setup.sh the first time; afterwards: docker compose up -d
+# Nothing here listens on the internet: family members reach the API and photo storage
+# through the Cloudflare Tunnel, and the web app itself is on GitHub Pages.
+name: pictoharbor
+
+x-app: &app
+  build:
+    context: ../..
+    dockerfile: Dockerfile
+  image: pictoharbor-app:local
+  env_file: .env
+  restart: unless-stopped
+  depends_on:
+    db:
+      condition: service_healthy
+    garage:
+      condition: service_started
+    queue:
+      condition: service_started
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: pictoharbor
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run setup.sh first}
+      POSTGRES_DB: pictoharbor
+    volumes:
+      - ${DATA_DIR:-./data}/postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pictoharbor"]
+      interval: 10s
+      retries: 10
+    restart: unless-stopped
+
+  garage:
+    # S3-compatible photo storage. Single node; the bucket and app key are created on first start.
+    image: dxflrs/garage:v2.6.0
+    command: ["/garage", "server", "--single-node", "--default-bucket"]
+    environment:
+      GARAGE_DEFAULT_BUCKET: ${S3_BUCKET:-pictoharbor}
+      GARAGE_DEFAULT_ACCESS_KEY: ${AWS_ACCESS_KEY_ID:?run setup.sh first}
+      GARAGE_DEFAULT_SECRET_KEY: ${AWS_SECRET_ACCESS_KEY:?run setup.sh first}
+    volumes:
+      - ./garage.toml:/etc/garage.toml:ro
+      - ${DATA_DIR:-./data}/garage/meta:/var/lib/garage/meta
+      - ${DATA_DIR:-./data}/garage/data:/var/lib/garage/data
+    ports:
+      - "127.0.0.1:3903:3903"  # Garage admin page, only from this PC
+    restart: unless-stopped
+
+  queue:
+    # SQS-compatible job queue. Queues and messages are saved to disk (elasticmq.conf). As a
+    # second safety net, the API re-sends any lost job within 15 minutes (JOB_STALE_SECONDS),
+    # because every job is also kept in PostgreSQL.
+    image: softwaremill/elasticmq-native:1.7.1
+    volumes:
+      - ./elasticmq.conf:/opt/elasticmq.conf:ro
+      - ${DATA_DIR:-./data}/elasticmq:/data
+    restart: unless-stopped
+
+  ollama:
+    # Local AI model server. Models are downloaded once into the ollama volume.
+    image: ollama/ollama:0.40.21
+    volumes:
+      - ${DATA_DIR:-./data}/ollama:/root/.ollama
+    restart: unless-stopped
+
+  api:
+    <<: *app
+    command: sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000 --proxy-headers --forwarded-allow-ips='*'"
+
+  worker:
+    <<: *app
+    command: ["python", "-m", "worker"]
+    stop_grace_period: 5m  # lets a slow AI analysis finish before shutdown
+    healthcheck:
+      disable: true
+
+  tunnel:
+    # Cloudflare Tunnel: outbound-only connection, no router ports opened.
+    # Routes (set in the Cloudflare dashboard): pictoharbor-api.<domain> -> http://api:8000 and
+    # pictoharbor-files.<domain> -> http://garage:3900. One level only: Cloudflare's free certificate
+    # covers first-level subdomains, so api.pictoharbor.<domain> would fail.
+    image: cloudflare/cloudflared:2026.10.7
+    command: ["tunnel", "--no-autoupdate", "run"]
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:?add your Cloudflare Tunnel token to .env}
+    restart: unless-stopped
+    depends_on:
+      - api
+      - garage
+
+  backup:
+    # Nightly copy of the database and photos to the Synology (BACKUP_DIR), kept 30 days.
+    build:
+      context: .
+      dockerfile: backup.Dockerfile
+    env_file: .env
+    environment:
+      BACKUP_TARGET: /backup
+    volumes:
+      - ${BACKUP_DIR:?set BACKUP_DIR in .env}:/backup
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy

@@ -1,0 +1,60 @@
+# Dependabot version updates: weekly pull requests to keep dependencies current.
+# Security updates for known vulnerabilities are turned on separately in the
+# repository's Settings > Code security (Dependabot alerts and security updates).
+version: 2
+updates:
+  # Python backend (requirements.txt, requirements-dev.txt)
+  - package-ecosystem: "pip"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 5
+    labels: ["dependencies", "backend"]
+    groups:
+      python-minor-and-patch:
+        update-types: ["minor", "patch"]
+
+  # React web app (frontend/package.json and package-lock.json)
+  - package-ecosystem: "npm"
+    directory: "/frontend"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 5
+    labels: ["dependencies", "frontend"]
+    groups:
+      npm-minor-and-patch:
+        update-types: ["minor", "patch"]
+
+  # GitHub Actions used in .github/workflows
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    labels: ["dependencies", "ci"]
+
+  # Base image in the API and worker Dockerfile
+  - package-ecosystem: "docker"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    labels: ["dependencies", "docker"]
+
+  # Self-hosted server: images pinned in deploy/selfhost/compose.yaml
+  # (PostgreSQL, Garage, ElasticMQ, Ollama, Cloudflare Tunnel) and the backup image.
+  - package-ecosystem: "docker-compose"
+    directory: "/deploy/selfhost"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    labels: ["dependencies", "docker"]
+
+  - package-ecosystem: "docker"
+    directory: "/deploy/selfhost"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    labels: ["dependencies", "docker"]

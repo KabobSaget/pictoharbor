@@ -1,301 +1,128 @@
-import os, io, json, uuid, hashlib, mimetypes
-from datetime import datetime, timezone
-from pathlib import Path
-from typing import Optional
-from fastapi import FastAPI, UploadFile, File, HTTPException, BackgroundTasks, Query
-from fastapi.responses import HTMLResponse, FileResponse, StreamingResponse
-from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
-from PIL import Image, ExifTags
-from sqlalchemy import create_engine, Column, String, Text, DateTime, Integer
-from sqlalchemy.orm import declarative_base, sessionmaker
-from dotenv import load_dotenv
+"""PictoHarbor API."""
 
-load_dotenv()
-BASE = Path(__file__).resolve().parent.parent
-DATA_DIR = Path(os.getenv("DATA_DIR", BASE / "data"))
-UPLOAD_DIR = DATA_DIR / "originals"
-UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
-DATABASE_URL = os.getenv("DATABASE_URL", f"sqlite:///{DATA_DIR / 'pictoharbor.db'}")
-engine = create_engine(DATABASE_URL, connect_args={"check_same_thread": False} if DATABASE_URL.startswith("sqlite") else {})
-SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False)
-Base = declarative_base()
+import logging
+import threading
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 
-class Asset(Base):
-    __tablename__ = "assets"
-    id = Column(String, primary_key=True)
-    original_filename = Column(String, nullable=False)
-    proposed_filename = Column(String)
-    display_filename = Column(String)
-    storage_key = Column(String, nullable=False)
-    mime_type = Column(String)
-    file_size = Column(Integer)
-    sha256 = Column(String, index=True)
-    capture_date = Column(String)
-    camera_model = Column(String)
-    width = Column(Integer)
-    height = Column(Integer)
-    description = Column(Text)
-    category = Column(String, index=True)
-    tags_json = Column(Text, default="[]")
-    visible_text = Column(Text)
-    confidence = Column(Integer, default=0)
-    status = Column(String, default="queued", index=True)
-    collection = Column(String, default="Needs Review")
-    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
+from starlette.responses import Response
+from starlette.types import ASGIApp
 
-Base.metadata.create_all(bind=engine)
-app = FastAPI(title="PictoHarbor MVP", version="0.1.0")
-app.mount("/static", StaticFiles(directory=BASE / "app" / "static"), name="static")
+from app.api.routes import admin, assets, libraries, me, uploads
+from app.core.config import get_settings
 
-IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".tif", ".tiff", ".heic", ".heif"}
+log = logging.getLogger("pictoharbor")
 
-def s3_client():
-    import boto3
-    return boto3.client("s3", region_name=os.getenv("AWS_REGION", "us-west-2"))
 
-def is_s3():
-    return os.getenv("STORAGE_BACKEND", "local").lower() == "s3"
+class SecurityHeaders(BaseHTTPMiddleware):
+    def __init__(self, app: ASGIApp, hsts: bool) -> None:
+        super().__init__(app)
+        self.hsts = hsts
 
-def local_temp_path(name):
-    temp_dir = DATA_DIR / ".tmp"
-    temp_dir.mkdir(parents=True, exist_ok=True)
-    return temp_dir / name
+    async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Response:
+        response = await call_next(request)
+        headers = response.headers
+        headers.setdefault("X-Content-Type-Options", "nosniff")
+        headers.setdefault("X-Frame-Options", "DENY")
+        headers.setdefault("Referrer-Policy", "no-referrer")
+        headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+        headers.setdefault("Cross-Origin-Resource-Policy", "same-site")
+        if not request.url.path.startswith(("/docs", "/redoc", "/openapi.json")):
+            headers.setdefault("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
+        headers.setdefault("Cache-Control", "no-store")
+        if self.hsts:
+            headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+        return response
 
-def sha256_file(path: Path):
-    h = hashlib.sha256()
-    with path.open("rb") as f:
-        for chunk in iter(lambda: f.read(1024 * 1024), b""):
-            h.update(chunk)
-    return h.hexdigest()
 
-def read_metadata(path: Path):
-    result = {"capture_date": None, "camera_model": None, "width": None, "height": None}
-    try:
-        with Image.open(path) as im:
-            result["width"], result["height"] = im.size
-            exif = im.getexif()
-            tags = {ExifTags.TAGS.get(k, str(k)): v for k, v in exif.items()}
-            dt = tags.get("DateTimeOriginal") or tags.get("DateTime")
-            if dt:
-                result["capture_date"] = str(dt).replace(":", "-", 2)
-            make, model = tags.get("Make"), tags.get("Model")
-            if model:
-                result["camera_model"] = f"{make or ''} {model}".strip()
-    except Exception:
-        pass
-    return result
+CLEANUP_EVERY_SECONDS = 24 * 60 * 60
 
-def analyze_with_openai(path: Path, filename: str):
-    api_key = os.getenv("OPENAI_API_KEY")
-    if not api_key:
-        return None
-    try:
-        from openai import OpenAI
-        import base64
-        client = OpenAI(api_key=api_key)
-        mime = mimetypes.guess_type(filename)[0] or "image/jpeg"
-        if mime == "image/heic" or mime == "image/heif":
-            return None
-        encoded = base64.b64encode(path.read_bytes()).decode("utf-8")
-        prompt = """Analyze this photograph for a personal photo library. Return JSON only with:
-description (one concise factual sentence), category (one of People, Animals, Plants & Nature, Vehicles & Motorsports, Travel & Locations, Sports, Events, Architecture, Food, Products, Documents, Screenshots, Artwork, Miscellaneous), subject (short filename-safe subject), tags (array of 3-8 concise tags), visible_text (text clearly readable in image or empty string), confidence (integer 0-100). Do not identify people by name, infer sensitive traits, or invent species, locations, dates, or events. If uncertain, say so."""
-        response = client.chat.completions.create(
-            model=os.getenv("OPENAI_VISION_MODEL", "gpt-4.1-mini"),
-            response_format={"type": "json_object"},
-            messages=[{"role": "user", "content": [
-                {"type": "text", "text": prompt},
-                {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{encoded}"}}
-            ]}],
-            max_tokens=500
-        )
-        return json.loads(response.choices[0].message.content)
-    except Exception as e:
-        return {"_error": str(e)}
 
-def analyze_asset(asset_id: str):
-    db = SessionLocal()
-    try:
-        asset = db.get(Asset, asset_id)
-        if not asset:
-            return
-        path = UPLOAD_DIR / asset.storage_key
-        if is_s3():
-            path = local_temp_path(asset.storage_key)
-            s3_client().download_file(os.environ["S3_BUCKET"], asset.storage_key, str(path))
-        result = analyze_with_openai(path, asset.original_filename)
-        if is_s3():
-            path.unlink(missing_ok=True)
-        if result is None:
-            asset.status = "needs_ai_setup"
-            asset.description = "AI analysis has not run. Configure OPENAI_API_KEY and retry."
-            asset.category = "Needs Review"
-            asset.proposed_filename = asset.original_filename
-        elif "_error" in result:
-            asset.status = "analysis_error"
-            asset.description = "AI analysis could not be completed. Retry after checking provider configuration."
-            asset.category = "Needs Review"
-            asset.proposed_filename = asset.original_filename
-        else:
-            subject = str(result.get("subject") or "photo").strip()
-            date = (asset.capture_date or asset.created_at.strftime("%Y-%m-%d")).replace(":", "-")[:10]
-            category = str(result.get("category") or "Miscellaneous")
-            safe_subject = "-".join("".join(c if c.isalnum() else " " for c in subject).split())[:55] or "photo"
-            ext = Path(asset.original_filename).suffix.lower()
-            asset.description = str(result.get("description") or "")
-            asset.category = category
-            asset.tags_json = json.dumps(result.get("tags") or [])
-            asset.visible_text = str(result.get("visible_text") or "")
-            asset.confidence = max(0, min(100, int(result.get("confidence") or 0)))
-            asset.proposed_filename = f"{date}_{safe_subject}{ext}"
-            asset.status = "ready_for_review"
-        db.commit()
-    finally:
-        db.close()
+def _outbox_sweeper(stop: threading.Event, every: int, recover_every: int, stale_seconds: int) -> None:
+    """Background loop in the API.
 
-@app.get("/", response_class=HTMLResponse)
-def home():
-    return FileResponse(BASE / "app" / "static" / "index.html")
+    Every `every` seconds it re-sends outbox entries that couldn't reach the queue. Every
+    `recover_every` seconds it re-queues jobs whose message was lost. Once a day it queues the
+    expired-upload cleanup (self-hosted servers have no external scheduler).
+    """
+    import time
 
-@app.get("/api/health")
-def health():
-    return {"status": "ok", "ai_configured": bool(os.getenv("OPENAI_API_KEY")), "storage": os.getenv("STORAGE_BACKEND", "local")}
+    from app.db.session import get_sessionmaker
+    from app.services.jobs import enqueue, publish_pending, recover_stuck
+    from app.services.queues import get_queue_client
 
-@app.post("/api/assets/upload")
-async def upload_assets(background_tasks: BackgroundTasks, files: list[UploadFile] = File(...)):
-    if len(files) > 100:
-        raise HTTPException(400, "Maximum 100 photographs per batch.")
-    created = []
-    db = SessionLocal()
-    try:
-        for upload in files:
-            filename = Path(upload.filename or "photo.jpg").name
-            if Path(filename).suffix.lower() not in IMAGE_EXTS:
-                continue
-            content = await upload.read()
-            if not content:
-                continue
-            if len(content) > 40 * 1024 * 1024:
-                continue
-            digest = hashlib.sha256(content).hexdigest()
-            duplicate = db.query(Asset).filter(Asset.sha256 == digest).first()
-            if duplicate:
-                created.append({"id": duplicate.id, "filename": filename, "duplicate": True})
-                continue
-            asset_id = str(uuid.uuid4())
-            stored_name = f"{asset_id}{Path(filename).suffix.lower()}"
-            target = local_temp_path(stored_name)
-            target.write_bytes(content)
-            meta = read_metadata(target)
-            if is_s3():
-                bucket = os.getenv("S3_BUCKET")
-                if not bucket:
-                    target.unlink(missing_ok=True)
-                    raise HTTPException(500, "STORAGE_BACKEND=s3 requires S3_BUCKET.")
-                s3_client().put_object(
-                    Bucket=bucket, Key=stored_name, Body=content,
-                    ContentType=upload.content_type or "application/octet-stream",
-                    ServerSideEncryption="AES256"
-                )
-                target.unlink(missing_ok=True)
-            else:
-                local_target = UPLOAD_DIR / stored_name
-                local_target.write_bytes(content)
-                target.unlink(missing_ok=True)
-            asset = Asset(
-                id=asset_id, original_filename=filename, display_filename=filename,
-                storage_key=stored_name, mime_type=upload.content_type,
-                file_size=len(content), sha256=digest, **meta
-            )
-            db.add(asset)
-            db.commit()
-            created.append({"id": asset_id, "filename": filename, "duplicate": False})
-            background_tasks.add_task(analyze_asset, asset_id)
-        return {"accepted": len([x for x in created if not x["duplicate"]]), "items": created}
-    finally:
-        db.close()
+    last_recovery = time.monotonic()
+    last_cleanup = time.monotonic() - CLEANUP_EVERY_SECONDS + 600  # first cleanup 10 minutes after start
+    while not stop.wait(every):
+        try:
+            now = time.monotonic()
+            if now - last_cleanup >= CLEANUP_EVERY_SECONDS:
+                last_cleanup = now
+                with get_sessionmaker()() as db:
+                    enqueue(db, "cleanup_uploads")
+                    db.commit()
+            if now - last_recovery >= recover_every:
+                last_recovery = now
+                recover_stuck(get_sessionmaker(), get_queue_client(), stale_seconds=stale_seconds)
+            publish_pending(get_sessionmaker(), get_queue_client())
+        except Exception as exc:  # noqa: BLE001 - keep sweeping; the entries stay in the outbox
+            log.warning("outbox sweep failed: %s", type(exc).__name__)
 
-@app.get("/api/assets")
-def list_assets(status: Optional[str] = None, q: Optional[str] = None, category: Optional[str] = None, limit: int = Query(200, le=500)):
-    db = SessionLocal()
-    try:
-        query = db.query(Asset)
-        if status: query = query.filter(Asset.status == status)
-        if category: query = query.filter(Asset.category == category)
-        if q:
-            like = f"%{q}%"
-            query = query.filter((Asset.original_filename.ilike(like)) | (Asset.display_filename.ilike(like)) | (Asset.description.ilike(like)) | (Asset.category.ilike(like)) | (Asset.tags_json.ilike(like)) | (Asset.visible_text.ilike(like)))
-        assets = query.order_by(Asset.created_at.desc()).limit(limit).all()
-        return [serialize(a) for a in assets]
-    finally: db.close()
 
-def serialize(a):
-    return {"id":a.id, "original_filename":a.original_filename, "proposed_filename":a.proposed_filename,
-            "display_filename":a.display_filename, "description":a.description, "category":a.category,
-            "tags":json.loads(a.tags_json or "[]"), "visible_text":a.visible_text, "confidence":a.confidence,
-            "status":a.status, "collection":a.collection, "capture_date":a.capture_date,
-            "file_size":a.file_size, "width":a.width, "height":a.height, "created_at":a.created_at.isoformat()}
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    settings = get_settings()
+    stop = threading.Event()
+    if settings.environment != "test":
+        threading.Thread(
+            target=_outbox_sweeper,
+            args=(stop, settings.outbox_sweep_seconds, settings.job_recovery_seconds, settings.job_stale_seconds),
+            daemon=True,
+        ).start()
+    yield
+    stop.set()
 
-class Decision(BaseModel):
-    action: str
-    filename: Optional[str] = None
-    collection: Optional[str] = None
 
-@app.post("/api/assets/{asset_id}/decision")
-def decide(asset_id: str, decision: Decision):
-    if decision.action not in {"approve", "reject"}:
-        raise HTTPException(400, "Action must be approve or reject.")
-    db = SessionLocal()
-    try:
-        a = db.get(Asset, asset_id)
-        if not a: raise HTTPException(404, "Asset not found.")
-        if decision.action == "approve":
-            a.display_filename = decision.filename or a.proposed_filename or a.original_filename
-            a.collection = decision.collection or a.category or "Uncategorized"
-            a.status = "approved"
-        else:
-            a.status = "rejected"
-        db.commit()
-        return serialize(a)
-    finally: db.close()
+def create_app() -> FastAPI:
+    settings = get_settings()
+    logging.basicConfig(level=logging.INFO)
+    app = FastAPI(
+        lifespan=lifespan,
+        title="PictoHarbor API",
+        version="0.5.0",
+        docs_url=None if settings.environment == "production" else "/docs",
+        redoc_url=None,
+    )
+    app.add_middleware(SecurityHeaders, hsts=settings.is_deployed)
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.cors_origins,
+        allow_credentials=False,
+        allow_methods=["GET", "POST", "DELETE"],
+        allow_headers=["Authorization", "Content-Type", "X-PictoHarbor-ID-Token"],
+        max_age=600,
+    )
 
-@app.post("/api/assets/{asset_id}/reanalyze")
-def reanalyze(asset_id: str, background_tasks: BackgroundTasks):
-    db = SessionLocal()
-    try:
-        a = db.get(Asset, asset_id)
-        if not a: raise HTTPException(404, "Asset not found.")
-        a.status = "queued"
-        db.commit()
-        background_tasks.add_task(analyze_asset, asset_id)
-        return {"queued": True}
-    finally: db.close()
+    @app.exception_handler(Exception)
+    async def unhandled(request: Request, exc: Exception) -> JSONResponse:
+        # Log the type only; details can contain user data.
+        log.error("Unhandled %s on %s %s", type(exc).__name__, request.method, request.url.path)
+        return JSONResponse({"detail": "Something went wrong."}, status_code=500)
 
-@app.get("/api/assets/{asset_id}/image")
-def get_image(asset_id: str):
-    db = SessionLocal()
-    try:
-        a = db.get(Asset, asset_id)
-        if not a: raise HTTPException(404, "Asset not found.")
-        if is_s3():
-            bucket = os.getenv("S3_BUCKET")
-            if not bucket: raise HTTPException(500, "S3_BUCKET is not configured.")
-            try:
-                obj = s3_client().get_object(Bucket=bucket, Key=a.storage_key)
-                return StreamingResponse(obj["Body"].iter_chunks(), media_type=a.mime_type or "application/octet-stream")
-            except Exception:
-                raise HTTPException(404, "Image unavailable in object storage.")
-        path = UPLOAD_DIR / a.storage_key
-        if not path.exists(): raise HTTPException(404, "Image unavailable.")
-        return FileResponse(path, media_type=a.mime_type or "application/octet-stream")
-    finally: db.close()
+    @app.get("/api/health", tags=["health"])
+    def health() -> dict[str, str]:
+        return {"status": "ok", "ai_provider": settings.ai_provider}
 
-@app.get("/api/stats")
-def stats():
-    db = SessionLocal()
-    try:
-        total = db.query(Asset).count()
-        pending = db.query(Asset).filter(Asset.status.in_(["queued","ready_for_review","needs_ai_setup","analysis_error"])).count()
-        approved = db.query(Asset).filter(Asset.status == "approved").count()
-        return {"total":total, "pending":pending, "approved":approved}
-    finally: db.close()
+    app.include_router(me.router)
+    app.include_router(libraries.router)
+    app.include_router(assets.router)
+    app.include_router(uploads.router)
+    app.include_router(admin.router)
+    return app
+
+
+app = create_app()
