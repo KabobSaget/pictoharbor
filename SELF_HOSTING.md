@@ -96,7 +96,7 @@ rights on its bucket, and checks storage, queues and AI. Each check prints `OK` 
 1. Repository **Settings → Pages → Build and deployment → Source: GitHub Actions**.
    Under **Custom domain**, enter `pictoharbor.pixelpeaktools.com` and **Save**.
 2. Repository **Settings → Secrets and variables → Actions → Variables → New repository variable**,
-   one for each (these are public identifiers, not secrets):
+   one for each (these are public identifiers, not secrets; giscus comments need no variables):
 
    | Name | Value |
    |---|---|
@@ -107,12 +107,12 @@ rights on its bucket, and checks storage, queues and AI. Each check prints `OK` 
    | `VITE_COGNITO_DOMAIN` | the Cognito domain, starting with `https://` |
    | `VITE_REDIRECT_URI` | `https://pictoharbor.pixelpeaktools.com/auth/callback` |
    | `VITE_LOGOUT_URI` | `https://pictoharbor.pixelpeaktools.com/` |
-   | `VITE_GISCUS_*` | the four giscus values already in `frontend/.env.local` |
 
 3. **Cloudflare dashboard → pixelpeaktools.com → DNS → Add record**: type **CNAME**, name
    `pictoharbor`, target `kabobsaget.github.io`, proxy status **DNS only** (grey cloud), so
    GitHub can issue the site's certificate.
-4. **Actions → Deploy web app to GitHub Pages → Run workflow** (or merge to `main`). Then tick
+4. Merge `feature/production-foundation` into `main` (the Pages workflow runs from `main`). It
+   then runs by itself; to run it again later: **Actions → Deploy web app to GitHub Pages → Run workflow**. Then tick
    **Enforce HTTPS** under **Settings → Pages** once it's offered.
 
 ## Everyday use (Linux PC, Terminal, in `~/pictoharbor/deploy/selfhost`)
