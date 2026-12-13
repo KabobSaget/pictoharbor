@@ -1,6 +1,6 @@
 """The S3 bucket rules PictoHarbor relies on, in one place.
 
-`configure_bucket` applies them to the local emulator (scripts/configure_local_bucket.py).
+`configure_bucket` applies them to the local emulator (scripts/configure_local_aws.py).
 Phase 5 writes the same rules in Terraform for staging and production; tests check both
 stay in step with this module.
 """

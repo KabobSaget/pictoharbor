@@ -6,12 +6,10 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from app.api.routes import assets as asset_routes
-from app.api.routes import uploads as upload_routes
 from app.db.models import AIAnalysis, AuditEvent
 from app.db.session import get_sessionmaker
 from app.services.ai import AnalysisResult, ProviderError
-from tests.conftest import auth, jpeg_bytes, new_sub, personal_library, stored_keys, upload
+from tests.conftest import RUNNER, auth, heic_bytes, jpeg_bytes, new_sub, personal_library, stored_keys, upload
 
 
 class FakeProvider:
@@ -32,17 +30,17 @@ class FakeProvider:
 
     def analyze(self, image: bytes, mime_type: str) -> AnalysisResult:
         self.calls += 1
-        assert image[:2] == b"\xff\xd8"  # read from S3
+        # The AI sees the 1,600 px WebP copy made by the worker.
+        assert image[:4] == b"RIFF" and mime_type == "image/webp"
         if self.fail:
             raise ProviderError("Timeout")
         return self.result
 
 
 @pytest.fixture
-def provider(monkeypatch: pytest.MonkeyPatch) -> FakeProvider:
+def provider(jobs_runner: Any) -> FakeProvider:
     fake = FakeProvider()
-    monkeypatch.setattr(upload_routes, "get_provider", lambda settings: fake)
-    monkeypatch.setattr(asset_routes, "get_provider", lambda settings: fake)
+    jobs_runner.provider = fake
     return fake
 
 
@@ -90,13 +88,26 @@ def test_without_ai_provider_photo_waits_for_setup(client: TestClient) -> None:
     assert client.get(f"/api/libraries/{lib}/assets", headers=auth(sub)).json()[0]["status"] == "needs_ai_setup"
 
 
-def test_heic_gets_honest_status(client: TestClient, provider: FakeProvider) -> None:
+def test_heic_photos_get_thumbnails_and_analysis(client: TestClient, provider: FakeProvider) -> None:
     sub = new_sub()
     lib = personal_library(client, sub)
-    heic = b"\x00\x00\x00\x18ftypheic" + b"\x00" * 64
-    upload(client, sub, lib, heic, name="IMG_0001.HEIC")
+    upload(client, sub, lib, heic_bytes(), name="IMG_0001.HEIC")
     asset = client.get(f"/api/libraries/{lib}/assets", headers=auth(sub)).json()[0]
-    assert asset["status"] == "unsupported_format"
+    assert asset["status"] == "ready_for_review"
+    assert asset["thumbnail_url"] is not None
+    assert (asset["width"], asset["height"]) == (320, 240)
+    assert provider.calls == 1
+
+
+def test_fake_image_is_flagged_not_deleted(client: TestClient, provider: FakeProvider, s3: Any) -> None:
+    sub = new_sub()
+    lib = personal_library(client, sub)
+    fake = b"\x00\x00\x00\x18ftypheic" + b"\x00" * 64  # HEIC header, no picture inside
+    photo = upload(client, sub, lib, fake, name="IMG_0002.HEIC")["id"]
+    asset = client.get(f"/api/assets/{photo}", headers=auth(sub)).json()
+    assert asset["status"] == "invalid_image"
+    assert asset["job"]["status"] == "completed"
+    assert f"originals/{lib}/{photo}.heic" in stored_keys(s3)  # kept for its owner to delete
     assert provider.calls == 0
 
 
@@ -116,18 +127,33 @@ def test_analysis_results_are_stored_with_model_info(client: TestClient, provide
         assert (row.provider, row.prompt_version, row.confidence) == ("fake", "2026-12-12.1", 88)
 
 
-def test_failed_analysis_is_recorded_and_can_be_retried(client: TestClient, provider: FakeProvider) -> None:
+def test_failed_processing_shows_retry_and_retry_works(
+    client: TestClient, provider: FakeProvider, settings: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "job_retry_delays_seconds", "0,0")  # no waiting in this test
     sub = new_sub()
     lib = personal_library(client, sub)
     provider.fail = True
     photo = upload(client, sub, lib, jpeg_bytes())["id"]
-    assert client.get(f"/api/assets/{photo}", headers=auth(sub)).json()["status"] == "analysis_error"
-    with get_sessionmaker()() as db:
-        assert db.scalars(select(AIAnalysis.error_message)).one() == "Timeout"
+    asset = client.get(f"/api/assets/{photo}", headers=auth(sub)).json()
+    assert asset["status"] == "processing_failed"
+    assert asset["job"] == {
+        "id": asset["job"]["id"],
+        "status": "failed",
+        "attempts": 3,
+        "max_attempts": 3,
+        "error": "ProviderError: Timeout",
+    }
+    assert provider.calls == 3
 
     provider.fail = False
     assert client.post(f"/api/assets/{photo}/reanalyze", headers=auth(sub)).status_code == 202
-    assert client.get(f"/api/assets/{photo}", headers=auth(sub)).json()["status"] == "ready_for_review"
+    RUNNER.run()
+    asset = client.get(f"/api/assets/{photo}", headers=auth(sub)).json()
+    assert asset["status"] == "ready_for_review"
+    assert asset["job"]["status"] == "completed"
+    with get_sessionmaker()() as db:
+        assert db.scalars(select(AIAnalysis.status)).all() == ["completed"]
 
 
 # --- review and approval -------------------------------------------------------------------

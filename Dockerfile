@@ -12,6 +12,7 @@ COPY alembic.ini .
 COPY migrations ./migrations
 COPY app ./app
 COPY scripts ./scripts
+COPY worker ./worker
 
 USER app
 

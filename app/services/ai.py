@@ -1,14 +1,13 @@
 """AI image-analysis providers behind one interface.
 
-Providers: "none" (default until Phase 4) and "openai" (the MVP's provider).
-Amazon Bedrock with Nova Lite becomes the default provider in Phase 4, when analysis
-moves to the SQS workers.
+Providers: "bedrock" (Amazon Nova Lite, the default in AWS), "openai" (the MVP's
+provider) and "none". Analysis runs only in the SQS workers.
 """
 
 import base64
 import json
 from dataclasses import dataclass, field
-from typing import Protocol
+from typing import Any, Protocol
 
 from app.core.config import Settings
 
@@ -88,12 +87,68 @@ class OpenAIProvider:
                 ],
                 max_tokens=500,
             )
-            return parse_result(json.loads(response.choices[0].message.content or "{}"))
+            return parse_result(_json_from_text(response.choices[0].message.content or "{}"))
         except Exception as exc:  # noqa: BLE001 - any SDK failure; only the type name is kept
             raise ProviderError(type(exc).__name__) from None
 
 
+def _json_from_text(text: str) -> dict[str, object]:
+    """Models sometimes wrap JSON in ``` fences or add a sentence; keep only the object."""
+    start, end = text.find("{"), text.rfind("}")
+    if start < 0 or end <= start:
+        raise ProviderError("NoJSON")
+    try:
+        value = json.loads(text[start : end + 1])
+    except json.JSONDecodeError:
+        raise ProviderError("BadJSON") from None
+    if not isinstance(value, dict):
+        raise ProviderError("BadJSON")
+    return value
+
+
+_BEDROCK_FORMATS = {"image/jpeg": "jpeg", "image/png": "png", "image/gif": "gif", "image/webp": "webp"}
+
+
+class BedrockProvider:
+    """Amazon Bedrock (Nova Lite by default) via the Converse API. Images never leave AWS."""
+
+    name = "bedrock"
+
+    def __init__(self, model_id: str, client: Any) -> None:
+        self.model_id = model_id
+        self._client = client
+
+    def analyze(self, image: bytes, mime_type: str) -> AnalysisResult:
+        image_format = _BEDROCK_FORMATS.get(mime_type)
+        if image_format is None:
+            raise ProviderError("UnsupportedImageType")
+        try:
+            response = self._client.converse(
+                modelId=self.model_id,
+                messages=[
+                    {
+                        "role": "user",
+                        "content": [
+                            {"image": {"format": image_format, "source": {"bytes": image}}},
+                            {"text": PROMPT},
+                        ],
+                    }
+                ],
+                inferenceConfig={"maxTokens": 500, "temperature": 0},
+            )
+        except Exception as exc:  # noqa: BLE001 - any AWS failure; only the type name is kept
+            raise ProviderError(type(exc).__name__) from None
+        parts = response.get("output", {}).get("message", {}).get("content", [])
+        text = "".join(p.get("text", "") for p in parts if isinstance(p, dict))
+        return parse_result(_json_from_text(text))
+
+
 def get_provider(settings: Settings) -> AIProvider | None:
+    if settings.ai_provider == "bedrock":
+        import boto3
+
+        client = boto3.client("bedrock-runtime", region_name=settings.aws_region)
+        return BedrockProvider(settings.bedrock_model_id, client)
     if settings.ai_provider == "openai" and settings.openai_api_key:
         return OpenAIProvider(settings.openai_api_key, settings.openai_vision_model)
     return None
