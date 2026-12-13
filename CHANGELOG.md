@@ -17,6 +17,8 @@ Flickr and Lightroom.
   device).
 - "Show more photos" when a library has more than 120.
 - Tests: 37 frontend (justified grid sizing, month grouping, tag search, review controls).
+- Screenshots in the README (light, dark, photo viewer, phone) with realistic sample photos,
+  and `docs/screenshots/CREDITS.md` listing each photo's source and license.
 
 ### Changed
 - Approve and Reject show only for photos that are waiting for a decision (or were rejected),

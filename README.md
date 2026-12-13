@@ -7,6 +7,19 @@ shares one library called **The Snow Globe**.
 > **Status: Production Foundation, Phase 5 of 6 (free self-hosted deployment).**
 > Runs on the family's Linux PC with free, open-source software; see [SELF_HOSTING.md](SELF_HOSTING.md).
 
+## Screenshots
+
+| Library (light) | Library (dark) |
+| --- | --- |
+| ![My Library in the light theme: sidebar, category chips and photos grouped by month](docs/screenshots/library-light.jpg) | ![My Library in the dark theme](docs/screenshots/library-dark.jpg) |
+
+| Photo viewer | Phone |
+| --- | --- |
+| ![Full-screen photo viewer with the Info panel open](docs/screenshots/photo-viewer.jpg) | ![My Library on a phone, with the bottom tab bar](docs/screenshots/phone.jpg) |
+
+Sample photos only: some are AI-generated, some are public domain, and some are the
+family's own. See [docs/screenshots/CREDITS.md](docs/screenshots/CREDITS.md).
+
 ## What works today
 
 - Sign-in through **Amazon Cognito** (managed login, MFA, password recovery; invite-only).
