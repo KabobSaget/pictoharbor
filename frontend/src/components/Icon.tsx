@@ -9,7 +9,6 @@ const PATHS = {
   signout: "M10 4H5v16h5 M15 8l4 4-4 4 M19 12H9",
   search: "M10.5 17a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13z M15.5 15.5L20 20",
   upload: "M12 16V4 M7 9l5-5 5 5 M4 16v4h16v-4",
-  camera: "M3 8h4l2-3h6l2 3h4v11H3z M12 17a4 4 0 1 0 0-8 4 4 0 0 0 0 8z",
   close: "M6 6l12 12 M18 6L6 18",
   back: "M15 5l-7 7 7 7",
   next: "M9 5l7 7-7 7",

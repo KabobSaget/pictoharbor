@@ -443,7 +443,7 @@ function LibraryView({ api, me }: { api: Api; me: Me }) {
             />
           </form>
           <button className="btn primary" aria-expanded={showUpload} onClick={() => setShowUpload((v) => !v)}>
-            <Icon name={showUpload ? "close" : "camera"} />
+            <Icon name={showUpload ? "close" : "upload"} />
             {showUpload ? WORDS.uploadClose : WORDS.upload}
           </button>
         </header>

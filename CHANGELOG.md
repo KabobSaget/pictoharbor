@@ -19,8 +19,8 @@ picks up punny names that tease Apple Photos and Google Photos.
   `suggested_tags`.
 - Database migration `0005`: adds `assets.location` and approves every photo that was
   waiting for review.
-- Punny names, with a decoder table in the README: My Snow Roll, Recollections (albums),
-  Tag, You're It, Recently Regretted (Trash), Say Cheese (upload), Developing,
+- Punny names, with a decoder table in the README: My Roll, Recollections (albums),
+  Tag, You're It, Recently Regretted (Trash), Developing,
   Daylight / Darkroom / Auto exposure, and "Search like it's Google (it isn't)".
 - Tests: 124 backend, 42 frontend (captions, tags, tag folders, the migration, and the
   browser rule that allows PATCH).

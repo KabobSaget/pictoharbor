@@ -88,7 +88,7 @@ export function UploadPanel({ api, library, onUploaded }: Props) {
           add(e.dataTransfer.files);
         }}
       >
-        <span className="drop-title">Say cheese! Upload photos to {name}</span>
+        <span className="drop-title">Upload photos to {name}</span>
         <span className="drop-hint">
           Drag photos here, or choose them from your device. Up to{" "}
           {limits ? formatBytes(limits.max_bytes) : "100 MB"} each. Originals are never changed, and they show up in a minute or so.

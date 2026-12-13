@@ -15,7 +15,7 @@ shares one library called **The Snow Globe**.
 
 | Photo viewer with Caption This | Phone |
 | --- | --- |
-| ![Photo viewer with the Caption This form: name, album, location, tags and AI tag suggestions](docs/screenshots/photo-viewer.jpg) | ![My Snow Roll on a phone, with the bottom tab bar](docs/screenshots/phone.jpg) |
+| ![Photo viewer with the Caption This form: name, album, location, tags and AI tag suggestions](docs/screenshots/photo-viewer.jpg) | ![My Roll on a phone, with the bottom tab bar](docs/screenshots/phone.jpg) |
 
 | Tag folders ("Tag, You're It") |
 | --- |
@@ -28,7 +28,7 @@ family's own. See [docs/screenshots/CREDITS.md](docs/screenshots/CREDITS.md).
 
 - Sign-in through **Amazon Cognito** (managed login, MFA, password recovery; invite-only).
   PictoHarbor never sees passwords.
-- Every user gets **My Snow Roll** (their private library) and membership in **The Snow Globe** (shared).
+- Every user gets **My Roll** (their private library) and membership in **The Snow Globe** (shared).
 - Resumable uploads straight from the browser to **private photo storage** (Garage when
   self-hosted, or Amazon S3; up to 100 MB per
   photo): progress bars, pause and resume, automatic retries, and duplicates skipped before
@@ -70,12 +70,11 @@ icon or a plain word beside it.
 
 | In PictoHarbor | Plain meaning | The joke |
 | --- | --- | --- |
-| My Snow Roll | Your private library | Apple's "Camera Roll", plus the Snow family |
+| My Roll | Your private library | Apple's "Camera Roll", minus the camera |
 | The Snow Globe | The shared family library | Everyone's in it |
 | Recollections | Albums | Google Photos calls albums "Collections" |
 | Tag, You're It | Tag folders | Tag a photo, and it's "it" |
 | Recently Regretted | Trash | Apple's "Recently Deleted" |
-| Say Cheese | Upload | What you say before the photo |
 | Caption This | Edit a photo's name, album, location and tags | The internet's favorite game |
 | Developing | Still being processed | Like film in a darkroom |
 | Daylight / Darkroom / Auto exposure | Light / dark / match-device theme | Camera settings |

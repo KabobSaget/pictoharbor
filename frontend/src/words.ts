@@ -8,9 +8,9 @@
 export const WORDS = {
   appTagline: "Like Apple Photos, minus the Apple. Like Google Photos, minus the Googling.",
 
-  // Libraries (Apple has a "Camera Roll"; we have a Snow Roll)
+  // Libraries (Apple has a "Camera Roll"; we have My Roll)
   librariesHeading: "Libraries",
-  myLibrary: "My Snow Roll",
+  myLibrary: "My Roll",
   myLibraryHint: "Your own photos. Only you can see them.",
 
   // Albums (Google Photos calls them "Collections")
@@ -29,8 +29,8 @@ export const WORDS = {
   emptyTrash: "Empty it for real",
 
   // Upload
-  upload: "Say Cheese",
-  uploadClose: "Done",
+  upload: "Upload",
+  uploadClose: "Close",
 
   // Search
   searchPlaceholder: "Search like it's Google (it isn't)",
@@ -55,7 +55,7 @@ export const WORDS = {
   stillDeveloping: "some still developing",
 
   // Empty states
-  emptyLibrary: "No photos yet, and no “Memories” slideshow set to sad piano music. Choose Say Cheese to add some.",
+  emptyLibrary: "No photos yet, and no “Memories” slideshow set to sad piano music. Choose Upload to add some.",
   emptyTrash_: "Nothing regretted recently.",
   emptySearch: "No matches. (Google would show you an ad here.)",
   emptyTags: "No tag folders yet. Tag two photos with the same word and a folder appears.",
