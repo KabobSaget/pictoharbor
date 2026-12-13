@@ -3,7 +3,8 @@
 `enqueue` adds a job and its outbox entry to the caller's database transaction, so
 they are saved together with the photo (or not at all). `publish_pending` then sends
 outbox entries to SQS. It runs right after the request and on a timer in the API, so
-an SQS outage only delays work; it never loses it.
+an SQS outage only delays work; it never loses it. `recover_stuck` covers the rarer case
+of a message lost after it was sent (for example a self-hosted queue restarted before saving it).
 """
 
 import logging
@@ -11,7 +12,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import func, select, update
+from sqlalchemy import and_, exists, func, or_, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import get_settings
@@ -75,6 +76,51 @@ def publish_pending(sessions: sessionmaker[Session], queues: QueueClient, *, lim
             sent += 1
         db.commit()
     return sent
+
+
+def recover_stuck(
+    sessions: sessionmaker[Session], queues: QueueClient, *, stale_seconds: int, now: datetime | None = None
+) -> int:
+    """Re-send messages for jobs that have waited too long while their queue is empty.
+
+    A queue holding no messages at all (none waiting, in progress or hidden for a retry) while
+    a job is still due means that job's message was lost. Sending it again is safe: a worker
+    claims each job in PostgreSQL, so a duplicate is dropped. Returns the number re-queued.
+    """
+    now = now or datetime.now(UTC)
+    cutoff = now - timedelta(seconds=stale_seconds)
+    recovered = 0
+    for queue in sorted(set(QUEUE_FOR_KIND.values())):
+        try:
+            if queues.total_depth(queue) > 0:
+                continue  # messages are still flowing; nothing is lost
+        except Exception as exc:  # noqa: BLE001 - queue unreachable: try again next time
+            log.warning("Recovery check skipped for %s: %s", queue, type(exc).__name__)
+            continue
+        with sessions() as db:
+            recent_or_unsent = exists().where(
+                OutboxEvent.job_id == Job.id,
+                or_(OutboxEvent.published_at.is_(None), OutboxEvent.created_at >= cutoff),
+            )
+            stuck = db.scalars(
+                select(Job)
+                .where(
+                    Job.queue == queue,
+                    or_(
+                        and_(Job.status == "queued", func.coalesce(Job.next_attempt_at, Job.created_at) < cutoff),
+                        and_(Job.status == "processing", Job.lease_expires_at < cutoff),
+                    ),
+                    ~recent_or_unsent,
+                )
+                .limit(500)
+                .with_for_update(skip_locked=True)
+            ).all()
+            for job in stuck:
+                db.add(OutboxEvent(job_id=job.id, queue=queue, payload={"job_id": str(job.id)}))
+                log.warning("Re-queued job %s (no message in %s for %ss)", job.id, queue, stale_seconds)
+            db.commit()
+            recovered += len(stuck)
+    return recovered
 
 
 def cancel_for_asset(db: Session, asset_id: uuid.UUID) -> None:

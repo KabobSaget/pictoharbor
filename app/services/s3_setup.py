@@ -1,8 +1,9 @@
 """The S3 bucket rules PictoHarbor relies on, in one place.
 
-`configure_bucket` applies them to the local emulator (scripts/configure_local_aws.py).
-Phase 5 writes the same rules in Terraform for staging and production; tests check both
-stay in step with this module.
+`configure_bucket` applies the full Amazon S3 rules (used with the local emulator by
+scripts/configure_local_aws.py, and kept for a possible future move to AWS).
+`configure_compatible_bucket` applies the subset a self-hosted Garage server supports
+(scripts/configure_selfhosted.py).
 """
 
 import json
@@ -122,3 +123,31 @@ def configure_bucket(
     if enforce_https:
         # Local emulator runs on plain HTTP, so this is applied only where TLS exists (AWS).
         client.put_bucket_policy(Bucket=bucket, Policy=json.dumps(https_only_policy(bucket)))
+
+
+def configure_compatible_bucket(
+    client: Any, bucket: str, *, allowed_origins: list[str], abandoned_upload_days: int
+) -> None:
+    """Rules for a self-hosted, S3-compatible server (Garage).
+
+    Garage creates the bucket and keeps it private through its own per-key permissions; it has
+    no public-access block, bucket policy, versioning or SSE-S3. It does support CORS and expiring
+    abandoned multipart uploads, which are applied here.
+    """
+    existing = {b["Name"] for b in client.list_buckets().get("Buckets", [])}
+    if bucket not in existing:
+        raise RuntimeError(f"Bucket {bucket} not found. Garage creates it on first start (GARAGE_DEFAULT_BUCKET).")
+    client.put_bucket_cors(Bucket=bucket, CORSConfiguration={"CORSRules": cors_rules(allowed_origins)})
+    client.put_bucket_lifecycle_configuration(
+        Bucket=bucket,
+        LifecycleConfiguration={
+            "Rules": [
+                {
+                    "ID": "abort-abandoned-uploads",
+                    "Status": "Enabled",
+                    "Filter": {"Prefix": ""},
+                    "AbortIncompleteMultipartUpload": {"DaysAfterInitiation": abandoned_upload_days},
+                }
+            ]
+        },
+    )

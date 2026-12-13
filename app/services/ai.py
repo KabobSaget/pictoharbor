@@ -1,10 +1,12 @@
 """AI image-analysis providers behind one interface.
 
-Providers: "bedrock" (Amazon Nova Lite, the default in AWS), "openai" (the MVP's
-provider) and "none". Analysis runs only in the SQS workers.
+Providers: "ollama" (a free vision model running on the family server, the default when
+self-hosted), "bedrock" (Amazon Nova Lite), "openai" (the MVP's provider) and "none".
+Analysis runs only in the background workers.
 """
 
 import base64
+import io
 import json
 from dataclasses import dataclass, field
 from typing import Any, Protocol
@@ -143,7 +145,66 @@ class BedrockProvider:
         return parse_result(_json_from_text(text))
 
 
+class OllamaProvider:
+    """A local vision model served by Ollama (https://ollama.com). Photos never leave the server."""
+
+    name = "ollama"
+
+    def __init__(self, base_url: str, model_id: str, timeout: float, client: Any | None = None) -> None:
+        import httpx
+
+        self.model_id = model_id
+        self._url = base_url.rstrip("/") + "/api/chat"
+        self._http = client or httpx.Client(timeout=timeout)
+
+    @staticmethod
+    def _as_jpeg(image: bytes, mime_type: str) -> bytes:
+        """Ollama reliably reads JPEG and PNG; the worker sends WebP, so convert it."""
+        if mime_type in ("image/jpeg", "image/png"):
+            return image
+        from PIL import Image
+
+        try:
+            with Image.open(io.BytesIO(image)) as img:
+                out = io.BytesIO()
+                img.convert("RGB").save(out, format="JPEG", quality=90)
+                return out.getvalue()
+        except Exception:  # noqa: BLE001 - undecodable input
+            raise ProviderError("UnsupportedImageType") from None
+
+    def analyze(self, image: bytes, mime_type: str) -> AnalysisResult:
+        body = {
+            "model": self.model_id,
+            "messages": [
+                {
+                    "role": "user",
+                    "content": PROMPT,
+                    "images": [base64.b64encode(self._as_jpeg(image, mime_type)).decode("ascii")],
+                }
+            ],
+            "stream": False,
+            "format": "json",
+            "keep_alive": "30m",  # keep the model in memory between photos
+            "options": {"temperature": 0, "num_predict": 500},
+        }
+        try:
+            response = self._http.post(self._url, json=body)
+        except Exception as exc:  # noqa: BLE001 - connection/timeout errors; keep the type name only
+            raise ProviderError(type(exc).__name__) from None
+        if response.status_code == 404:
+            raise ProviderError("ModelNotPulled")  # run: ollama pull <model>
+        if response.status_code >= 400:
+            raise ProviderError(f"HTTP{response.status_code}")
+        try:
+            text = str(response.json().get("message", {}).get("content", ""))
+        except ValueError:
+            raise ProviderError("BadJSON") from None
+        return parse_result(_json_from_text(text))
+
+
 def get_provider(settings: Settings) -> AIProvider | None:
+    if settings.ai_provider == "ollama":
+        return OllamaProvider(settings.ollama_url, settings.ollama_model, settings.ollama_timeout_seconds)
     if settings.ai_provider == "bedrock":
         import boto3
 

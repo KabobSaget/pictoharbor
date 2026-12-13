@@ -59,6 +59,16 @@ class QueueClient:
         )["Attributes"]
         return int(attrs.get("ApproximateNumberOfMessages", 0))
 
+    def total_depth(self, queue: str) -> int:
+        """Messages waiting, being worked on, or hidden until a retry. 0 means the queue is truly empty."""
+        names = [
+            "ApproximateNumberOfMessages",
+            "ApproximateNumberOfMessagesNotVisible",
+            "ApproximateNumberOfMessagesDelayed",
+        ]
+        attrs = self._sqs.get_queue_attributes(QueueUrl=self.url(queue), AttributeNames=names)["Attributes"]
+        return sum(int(attrs.get(name, 0)) for name in names)
+
 
 @lru_cache
 def get_queue_client() -> QueueClient:

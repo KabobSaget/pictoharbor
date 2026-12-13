@@ -1,5 +1,41 @@
 # Changelog
 
+## 0.5.0 — Phase 5: free self-hosted deployment (2026-12-12)
+
+PictoHarbor now runs on the family's Linux PC with free, open-source software instead of paid
+AWS services (about $28–55 a month avoided). Sign-in stays on Amazon Cognito's free tier.
+
+### Added
+- `deploy/selfhost/`: Docker Compose for the family server with PostgreSQL 16, Garage
+  (S3-compatible storage), ElasticMQ (SQS-compatible queues saved to disk), Ollama (local AI),
+  the API, the worker, a Cloudflare Tunnel and nightly backups. `setup.sh` generates every
+  password and key on the PC, gives the app key owner rights on its bucket, and checks each service.
+- Ollama AI provider (`AI_PROVIDER=ollama`, default model `qwen2.5vl:3b`; `moondream` for
+  speed). Photos never leave the server.
+- Lost-message recovery: when a queue is empty but a job has waited 15 minutes, the API sends
+  its message again (duplicates are dropped by the job claim).
+- The API queues the expired-upload cleanup once a day by itself (no external scheduler).
+- Nightly backups to the Synology: database dumps and deleted photos kept 30 days, plus an
+  exact copy of current photos. One-way; the NAS stays private.
+- GitHub Pages deployment (`.github/workflows/pages.yml`) with a Content Security Policy that
+  allows only the API, photo storage, Cognito and giscus, plus a 404 page so deep links work.
+- Dependabot now also updates the self-hosted Docker images.
+- `SELF_HOSTING.md` (setup steps naming each app and website), `RUNBOOK.md` (problems and fixes)
+  and `scripts/configure_selfhosted.py`.
+- Tests: 111 backend (16 new for Ollama, Garage mode, recovery, ElasticMQ settings, Compose
+  safety and secrets) and 31 frontend (CSP).
+
+### Changed
+- Storage works with Garage: storage classes, SSE-S3 and signed per-part checksums are skipped
+  there; the API still checks every finished file's SHA-256.
+- Public addresses use first-level subdomains (`pictoharbor-api`, `pictoharbor-files`), which
+  Cloudflare's free certificate covers.
+- API version 0.5.0. README, WORKERS.md and DATABASE.md describe the self-hosted setup.
+
+### Removed
+- Plans for Terraform, ECS Fargate, RDS, API Gateway and CloudWatch. The AWS-compatible code
+  paths stay, so a later move to AWS needs only settings.
+
 ## 0.4.0 — Phase 4: background workers (2026-12-12)
 
 ### Added

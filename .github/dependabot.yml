@@ -35,9 +35,25 @@ updates:
       day: "monday"
     labels: ["dependencies", "ci"]
 
-  # Base image in the API Dockerfile
+  # Base image in the API and worker Dockerfile
   - package-ecosystem: "docker"
     directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    labels: ["dependencies", "docker"]
+
+  # Self-hosted server: images pinned in deploy/selfhost/compose.yaml
+  # (PostgreSQL, Garage, ElasticMQ, Ollama, Cloudflare Tunnel) and the backup image.
+  - package-ecosystem: "docker-compose"
+    directory: "/deploy/selfhost"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    labels: ["dependencies", "docker"]
+
+  - package-ecosystem: "docker"
+    directory: "/deploy/selfhost"
     schedule:
       interval: "weekly"
       day: "monday"

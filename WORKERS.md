@@ -46,7 +46,7 @@ a 5-minute visibility timeout and 20-second long polling (`app/services/sqs_setu
 | All 3 attempts fail | Job `failed`; photo shows "Processing failed" + Retry; a copy of the message goes to the dead-letter queue |
 | The same message arrives twice | The second copy sees the job is finished (or claimed) and is dropped; an AI result is unique per job, so it can't be saved twice |
 | A worker crashes mid-job | Its claim expires after 5 minutes; the message reappears and another worker takes over |
-| A worker is stopped (deploy, scale-in) | On SIGTERM it stops taking new messages and finishes the current job (ECS `stopTimeout` 120 s) |
+| A worker is stopped (deploy, scale-in) | On SIGTERM it stops taking new messages and finishes the current job (Docker Compose gives it 5 minutes: `stop_grace_period`) |
 | SQS is unreachable during an upload | The outbox row stays unsent and the 30-second sweep sends it later |
 | A file isn't a real image | The photo is marked "Not a valid image". Nothing is deleted automatically |
 | A message is malformed | Logged and dropped |
@@ -63,18 +63,20 @@ python -m worker            # process jobs until stopped (Ctrl+C finishes the cu
 python -m worker cleanup    # queue the expired-upload cleanup
 ```
 
-Set `AI_PROVIDER=bedrock` (AWS credentials needed) or `AI_PROVIDER=openai` with
-`OPENAI_API_KEY` to turn on AI descriptions; with `none`, photos still get thumbnails and EXIF.
+Set `AI_PROVIDER=ollama` (free, local; the self-hosted default), `AI_PROVIDER=bedrock` (AWS
+credentials needed) or `AI_PROVIDER=openai` with `OPENAI_API_KEY` to turn on AI descriptions; with `none`, photos still get thumbnails and EXIF.
 
 ## Monitoring
 
 - Admins see **Background processing** in the web app: waiting, working, failed, dead-letter
   messages, unsent outbox entries and the oldest waiting job (`GET /api/admin/jobs`).
 - Logs include job IDs, outcomes and error types only.
-- Phase 5 adds CloudWatch alarms on dead-letter queue depth, oldest message age and failed jobs,
-  and an EventBridge schedule for the daily cleanup.
+- The API queues the expired-upload cleanup once a day by itself.
+- Self-hosted, the queues run on ElasticMQ (SQS-compatible, saved to disk). If a message is
+  ever lost, the API notices an empty queue with a job waiting over 15 minutes and sends it
+  again (`recover_stuck` in `app/services/jobs.py`). See [SELF_HOSTING.md](SELF_HOSTING.md).
 
-## Permissions (Phase 5)
+## Permissions (if PictoHarbor ever moves to AWS)
 
 `worker_access_policy` and `api_queue_policy` in `app/services/sqs_setup.py` are the
 least-privilege IAM policies: the API may only send to the queues; the worker may receive,
