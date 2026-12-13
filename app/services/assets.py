@@ -10,6 +10,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.db.models import (
+    DEFAULT_CATEGORIES,
     AIAnalysis,
     Asset,
     AssetTag,
@@ -307,6 +308,42 @@ def library_stats(db: Session, access: LibraryAccess) -> dict[str, int]:
         db.scalar(select(func.coalesce(func.sum(Asset.file_size), 0)).where(Asset.library_id == access.library.id)) or 0
     )
     return {"total": total, "pending": pending, "approved": approved, "storage_bytes": int(owned_bytes)}
+
+
+def category_tiles(
+    db: Session, storage: S3Storage | None, access: LibraryAccess, ttl: int = 300
+) -> list[dict[str, Any]]:
+    """Every category with how many photos it holds here and a cover thumbnail (the newest photo).
+
+    Counts include photos shared into this library and leave out photos in Trash. Categories
+    are listed in the fixed order of DEFAULT_CATEGORIES, so tiles never jump around.
+    """
+    visible = _assets_in_library(access.library.id).where(Asset.trashed_at.is_(None)).subquery()
+    counts: dict[int, int] = {
+        row[0]: row[1]
+        for row in db.execute(
+            select(visible.c.category_id, func.count())
+            .where(visible.c.category_id.is_not(None))
+            .group_by(visible.c.category_id)
+        ).all()
+    }
+    by_name = {c.name: c for c in db.scalars(select(Category)).all()}
+    tiles: list[dict[str, Any]] = []
+    for name in DEFAULT_CATEGORIES:
+        category = by_name.get(name)
+        count = counts.get(category.id, 0) if category else 0
+        cover = None
+        if category and count and storage is not None:
+            newest = db.scalar(
+                select(Asset)
+                .where(Asset.id.in_(select(visible.c.id).where(visible.c.category_id == category.id)))
+                .order_by(Asset.created_at.desc(), Asset.id)
+                .limit(1)
+            )
+            if newest is not None:
+                cover = view_links(db, storage, newest, ttl)["thumbnail_url"]
+        tiles.append({"name": name, "count": count, "cover_url": cover})
+    return tiles
 
 
 def delete_account(db: Session, storage: S3Storage, user: User) -> int:

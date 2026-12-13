@@ -1,7 +1,7 @@
 {
   "name": "pictoharbor-web",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.6.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -12,6 +12,8 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@fontsource/fredoka": "5.3.1",
+    "@fontsource/nunito": "5.3.1",
     "oidc-client-ts": "3.5.0",
     "react": "19.3.1",
     "react-dom": "19.3.1"

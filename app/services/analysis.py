@@ -16,6 +16,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.db.models import (
+    FALLBACK_CATEGORY,
     AIAnalysis,
     Asset,
     AssetMetadata,
@@ -27,7 +28,7 @@ from app.db.models import (
     StorageLocation,
     Tag,
 )
-from app.services.ai import PROMPT_VERSION, AIProvider, AnalysisResult
+from app.services.ai import PROMPT_VERSION, AIProvider, AnalysisResult, normalize_category
 from app.services.media import InvalidImage, inspect_image, make_derivatives
 from app.services.storage import DERIVATIVE_SIZES, DERIVATIVE_STORAGE_CLASS, S3Storage, derivative_key
 
@@ -51,6 +52,7 @@ def render_filename(pattern: str, *, when: datetime, subject: str, category: str
 def apply_result(
     db: Session, asset: Asset, result: AnalysisResult, provider: AIProvider, job_id: uuid.UUID | None = None
 ) -> None:
+    result.category = normalize_category(result.category)
     analysis = AIAnalysis(
         asset_id=asset.id,
         job_id=job_id,
@@ -70,7 +72,7 @@ def apply_result(
 
     category = db.scalar(select(Category).where(Category.name == result.category))
     if category is None:
-        category = db.scalar(select(Category).where(Category.name == "Miscellaneous"))
+        category = db.scalar(select(Category).where(Category.name == FALLBACK_CATEGORY))
     asset.category_id = category.id if category else None
 
     for name in result.tags:

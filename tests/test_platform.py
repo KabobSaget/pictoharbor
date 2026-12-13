@@ -25,6 +25,50 @@ def test_migrations_downgrade_and_upgrade_cleanly() -> None:
     assert {"users", "libraries", "library_members", "assets", "ai_analyses", "audit_events"} <= tables
 
 
+def test_category_migration_keeps_photos_in_renamed_categories() -> None:
+    import uuid
+
+    from sqlalchemy import text
+
+    from app.db.models import DEFAULT_CATEGORIES
+
+    cfg = _config()
+    command.downgrade(cfg, "0003")
+    engine = get_engine()
+    with engine.begin() as conn:
+        user = uuid.uuid4()
+        lib = uuid.uuid4()
+        conn.execute(text("INSERT INTO users (id, cognito_sub) VALUES (:u, :s)"), {"u": user, "s": f"mig-{user}"})
+        conn.execute(
+            text("INSERT INTO libraries (id, name, kind, owner_user_id) VALUES (:l, 'Mine', 'personal', :u)"),
+            {"l": lib, "u": user},
+        )
+        for old in ("Architecture", "Screenshots", "Animals"):
+            conn.execute(
+                text(
+                    "INSERT INTO assets (id, library_id, uploaded_by, original_filename, display_filename, "
+                    "storage_key, mime_type, media_type, file_size, sha256, status, category_id) "
+                    "VALUES (:id, :l, :u, 'a.jpg', 'a.jpg', :k, 'image/jpeg', 'image', 1, :sha, 'approved', "
+                    "(SELECT id FROM categories WHERE name = :c))"
+                ),
+                {"id": uuid.uuid4(), "l": lib, "u": user, "k": f"k/{old}", "sha": old.ljust(64, "0")[:64], "c": old},
+            )
+    command.upgrade(cfg, "head")
+    with engine.begin() as conn:
+        names = set(conn.scalars(text("SELECT name FROM categories")).all())
+        moved = sorted(
+            conn.scalars(
+                text("SELECT c.name FROM assets a JOIN categories c ON c.id = a.category_id WHERE a.library_id = :l"),
+                {"l": lib},
+            ).all()
+        )
+        conn.execute(text("DELETE FROM assets WHERE library_id = :l"), {"l": lib})
+        conn.execute(text("DELETE FROM libraries WHERE id = :l"), {"l": lib})
+        conn.execute(text("DELETE FROM users WHERE id = :u"), {"u": user})
+    assert names == set(DEFAULT_CATEGORIES)
+    assert moved == ["Documents & screenshots", "Other animals", "Places & travel"]
+
+
 def test_models_match_migrations() -> None:
     command.check(_config())  # raises if models and migrations have drifted
 

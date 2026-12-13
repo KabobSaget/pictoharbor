@@ -18,7 +18,7 @@ function asset(overrides: Partial<Asset> = {}): Asset {
     display_filename: "IMG_1.jpg",
     proposed_filename: "2024-07-04_Red-Car.jpg",
     description: "A red car.",
-    category: "Vehicles & Motorsports",
+    category: "Cars & vehicles",
     tags: ["car"],
     visible_text: null,
     confidence: 80,
@@ -95,5 +95,12 @@ describe("PhotoCard", () => {
     expect(screen.getByRole("button", { name: "Restore" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Delete forever" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+  });
+
+  it("shows the category sticker and a button to see the photo bigger", () => {
+    renderCard(asset());
+    expect(screen.getByTitle("Cars & vehicles").textContent).toContain("🚗");
+    expect(screen.getByRole("button", { name: "See this photo bigger" })).toBeTruthy();
+    expect(screen.getByText("2.0 KB")).toBeTruthy();
   });
 });

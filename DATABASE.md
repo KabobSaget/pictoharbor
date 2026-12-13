@@ -13,7 +13,7 @@ PictoHarbor uses **PostgreSQL 16** with **SQLAlchemy 2.x** models (`app/db/model
 | `assets` | Photos: owning library, uploader, original and display filenames, storage key, SHA-256, status, trash time |
 | `asset_metadata` | EXIF capture time, camera, dimensions, selected EXIF fields |
 | `ai_analyses` | Every AI run: provider, model, prompt version, description, tags, visible text, confidence, errors |
-| `categories` | The fixed category list (seeded by the baseline migration) |
+| `categories` | The fixed category list: People, Cats, Dogs, Other animals, Cars & vehicles, Nature, Places & travel, Parties & holidays, Sports & games, Food, Home & things, Art & crafts, Documents & screenshots, Everything else (seeded by `0001`, renamed by `0004`) |
 | `tags`, `asset_tags` | Per-library tags and which photos carry them (`ai` or `user`) |
 | `collections`, `collection_assets` | Per-library collections and their photos |
 | `library_shares` | Photos shared from a personal library into The Snow Globe |

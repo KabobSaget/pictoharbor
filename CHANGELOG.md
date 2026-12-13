@@ -1,5 +1,38 @@
 # Changelog
 
+## 0.6.0 — A friendlier, more playful app (2026-12-13)
+
+### Added
+- New look in the Pixel Peak Tools style: warm paper background, Fredoka headings, Nunito text
+  and the coral, gold, teal, blue and lavender palette. Both fonts are free (SIL Open Font
+  Licence) and bundled with the app, so no font requests go to other websites.
+- Two big buttons at the top switch between **My Library** and **The Snow Globe**. The Snow
+  Globe has gentle falling snow, which stops when a device asks for reduced motion.
+- Each library opens on picture tiles, one per category, showing the newest photo as a cover,
+  an emoji sticker and how many photos are inside. Tap a tile to see its photos; a big
+  "Back to all categories" button returns.
+- "All photos", "Albums", "Needs a look" (photos waiting for review) and "Trash" shortcuts.
+- Tap any photo to see it bigger.
+- New API endpoint `GET /api/libraries/{id}/categories` (photo count and cover per category,
+  Trash not counted, members only).
+- Built for ages 8 to 80: text at least 18 px, buttons at least 48 px tall, strong contrast,
+  clear keyboard focus, plain words.
+- Tests: 117 backend (category migration, tiles, old-name mapping) and 37 frontend
+  (category tiles, emoji for every category, photo cards).
+
+### Changed
+- Categories are now family-friendly, with Cats and Dogs split out: People, Cats, Dogs, Other
+  animals, Cars & vehicles, Nature, Places & travel, Parties & holidays, Sports & games, Food,
+  Home & things, Art & crafts, Documents & screenshots, Everything else. Migration `0004`
+  moves existing photos to the new names (for example Animals becomes Other animals, and
+  Documents and Screenshots join as Documents & screenshots).
+- The AI prompt (version `2026-12-13.1`) uses the new list. Older or unexpected answers are
+  mapped to the closest category, or to Everything else.
+- Upload, review and Trash messages use plainer words ("Added!", "Already here, so skipped",
+  "Words in the photo"). Photo details no longer use dot separators.
+- The admin job panel is folded away under "Behind the scenes".
+- App version 0.6.0 (API and web app).
+
 ## 0.5.3 — Dependency hold (2026-12-12)
 
 ### Changed

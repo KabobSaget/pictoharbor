@@ -72,3 +72,9 @@ export interface Stats {
   approved: number;
   storage_bytes: number;
 }
+
+export interface CategoryTile {
+  name: string;
+  count: number;
+  cover_url: string | null;
+}

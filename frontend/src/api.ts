@@ -1,4 +1,4 @@
-import type { Asset, CollectionRef, JobView, Me, Stats } from "./types";
+import type { Asset, CategoryTile, CollectionRef, JobView, Me, Stats } from "./types";
 import type { PartLink, StartResponse } from "./uploader";
 
 export class ApiError extends Error {
@@ -92,6 +92,10 @@ export class Api {
 
   categories(): Promise<string[]> {
     return this.json<string[]>("/api/categories");
+  }
+
+  categoryTiles(libraryId: string): Promise<CategoryTile[]> {
+    return this.json<CategoryTile[]>(`/api/libraries/${libraryId}/categories`);
   }
 
   uploadConfig(): Promise<{ part_size: number; max_bytes: number }> {
