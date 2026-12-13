@@ -39,14 +39,35 @@ class SecurityHeaders(BaseHTTPMiddleware):
         return response
 
 
-def _outbox_sweeper(stop: threading.Event, every: int) -> None:
-    """Re-sends any outbox entries that couldn't reach SQS (for example during an outage)."""
+CLEANUP_EVERY_SECONDS = 24 * 60 * 60
+
+
+def _outbox_sweeper(stop: threading.Event, every: int, recover_every: int, stale_seconds: int) -> None:
+    """Background loop in the API.
+
+    Every `every` seconds it re-sends outbox entries that couldn't reach the queue. Every
+    `recover_every` seconds it re-queues jobs whose message was lost. Once a day it queues the
+    expired-upload cleanup (self-hosted servers have no external scheduler).
+    """
+    import time
+
     from app.db.session import get_sessionmaker
-    from app.services.jobs import publish_pending
+    from app.services.jobs import enqueue, publish_pending, recover_stuck
     from app.services.queues import get_queue_client
 
+    last_recovery = time.monotonic()
+    last_cleanup = time.monotonic() - CLEANUP_EVERY_SECONDS + 600  # first cleanup 10 minutes after start
     while not stop.wait(every):
         try:
+            now = time.monotonic()
+            if now - last_cleanup >= CLEANUP_EVERY_SECONDS:
+                last_cleanup = now
+                with get_sessionmaker()() as db:
+                    enqueue(db, "cleanup_uploads")
+                    db.commit()
+            if now - last_recovery >= recover_every:
+                last_recovery = now
+                recover_stuck(get_sessionmaker(), get_queue_client(), stale_seconds=stale_seconds)
             publish_pending(get_sessionmaker(), get_queue_client())
         except Exception as exc:  # noqa: BLE001 - keep sweeping; the entries stay in the outbox
             log.warning("outbox sweep failed: %s", type(exc).__name__)
@@ -57,7 +78,11 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings = get_settings()
     stop = threading.Event()
     if settings.environment != "test":
-        threading.Thread(target=_outbox_sweeper, args=(stop, settings.outbox_sweep_seconds), daemon=True).start()
+        threading.Thread(
+            target=_outbox_sweeper,
+            args=(stop, settings.outbox_sweep_seconds, settings.job_recovery_seconds, settings.job_stale_seconds),
+            daemon=True,
+        ).start()
     yield
     stop.set()
 
@@ -68,7 +93,7 @@ def create_app() -> FastAPI:
     app = FastAPI(
         lifespan=lifespan,
         title="PictoHarbor API",
-        version="0.4.0",
+        version="0.5.0",
         docs_url=None if settings.environment == "production" else "/docs",
         redoc_url=None,
     )

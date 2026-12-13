@@ -4,22 +4,24 @@ A private family photo library with AI descriptions, filename suggestions, revie
 approval, collections and search. Each person has a private library, and the family
 shares one library called **The Snow Globe**.
 
-> **Status: Production Foundation, Phase 4 of 6 (background workers).**
-> Not ready for public hosting yet: AWS infrastructure and deployment come in Phase 5.
+> **Status: Production Foundation, Phase 5 of 6 (free self-hosted deployment).**
+> Runs on the family's Linux PC with free, open-source software; see [SELF_HOSTING.md](SELF_HOSTING.md).
 
 ## What works today
 
 - Sign-in through **Amazon Cognito** (managed login, MFA, password recovery; invite-only).
   PictoHarbor never sees passwords.
 - Every user gets **My Library** (private) and membership in **The Snow Globe** (shared).
-- Resumable uploads straight from the browser to **private Amazon S3** (up to 100 MB per
+- Resumable uploads straight from the browser to **private photo storage** (Garage when
+  self-hosted, or Amazon S3; up to 100 MB per
   photo): progress bars, pause and resume, automatic retries, and duplicates skipped before
   uploading. Each file is checked with SHA-256 and confirmed to be a real image.
 - Thumbnails (400 px and 1,600 px WebP) for fast browsing; originals download on request.
-- Background processing with Amazon SQS workers: retries (30 s, then 2 min), dead-letter
+- Background processing with SQS-compatible queues (ElasticMQ self-hosted) and workers: retries (30 s, then 2 min), dead-letter
   queues, a transactional outbox, and a Retry button if processing fails. See [WORKERS.md](WORKERS.md).
 - iPhone HEIC/HEIF photos get thumbnails and AI analysis.
-- AI descriptions with Amazon Bedrock (Nova Lite) in AWS; OpenAI or "no AI" also supported.
+- AI descriptions with a free local model through **Ollama** (Qwen2.5-VL 3B by default);
+  Amazon Bedrock, OpenAI or "no AI" also supported.
 - Reads the EXIF capture date and camera, and detects duplicates (SHA-256) within each library.
 - AI description, category, tags, visible text, confidence and a suggested filename
   (stored with provider, model and prompt version).
@@ -30,7 +32,7 @@ shares one library called **The Snow Globe**.
 - Share your photos to The Snow Globe, or remove them again (your original is kept).
 - **Trash → Delete forever** to free storage. Nothing is ever deleted automatically.
 - Account deletion (`POST /api/me/delete`, API only for now) removes everything the user
-  uploaded. An admin then removes the person's login in Cognito (automated in Phase 5).
+  uploaded. An admin then removes the person's login in Cognito (to be automated later).
 
 ## Photo storage
 
@@ -46,14 +48,15 @@ shares one library called **The Snow Globe**.
 | Largest photo | 100 MB |
 
 The same rules are applied to the local emulator by `python -m scripts.configure_local_aws`
-(it refuses to run against real AWS) and will be written in Terraform in Phase 5.
+(it refuses to run against real AWS). The table describes Amazon S3; the self-hosted
+Garage differences are listed in [SELF_HOSTING.md](SELF_HOSTING.md).
 
 ## Installable app and contact page
 
 - **Install it like an app** on Android, iPhone, iPad and Windows: in Chrome or Edge choose
   **Install app** in the PictoHarbor header (or the browser's install icon); on iPhone/iPad
   use Safari's **Share → Add to Home Screen**. Installing needs HTTPS, so it works once the
-  site is published at `pictoharbor.pixelpeaktools.com` (Phase 5) or on `localhost`.
+  site is published at `pictoharbor.pixelpeaktools.com` or on `localhost`.
 - The app caches only its own screens and icons. Photos and API data are never stored offline.
 - **Contact page** (`/contact`, no sign-in needed): links to the GitHub issue forms, private
   security reporting, and public comments through [giscus](https://giscus.app), stored in
@@ -130,6 +133,8 @@ tests/        Backend tests (run against real PostgreSQL)
 More documentation:
 
 - [DATABASE.md](DATABASE.md): schema, migrations, rollback, backup and restore
+- [SELF_HOSTING.md](SELF_HOSTING.md): free setup on the family server
+- [RUNBOOK.md](RUNBOOK.md): what to do when something goes wrong
 - [WORKERS.md](WORKERS.md): background jobs, retries, failure recovery
 - [CHANGELOG.md](CHANGELOG.md): what changed in each release
 - [CONTRIBUTING.md](CONTRIBUTING.md): how to propose changes

@@ -1,0 +1,68 @@
+# Publishes the web app to GitHub Pages (pictoharbor.pixelpeaktools.com).
+# Runs when main changes, or by hand from the Actions tab ("Run workflow").
+# The addresses below are public identifiers, set in Settings > Secrets and variables >
+# Actions > Variables; no secrets are needed to build the web app.
+name: Deploy web app to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+    paths: ["frontend/**", ".github/workflows/pages.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    env:
+      VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}
+      VITE_FILES_ORIGIN: ${{ vars.VITE_FILES_ORIGIN }}
+      VITE_COGNITO_AUTHORITY: ${{ vars.VITE_COGNITO_AUTHORITY }}
+      VITE_COGNITO_CLIENT_ID: ${{ vars.VITE_COGNITO_CLIENT_ID }}
+      VITE_COGNITO_DOMAIN: ${{ vars.VITE_COGNITO_DOMAIN }}
+      VITE_REDIRECT_URI: ${{ vars.VITE_REDIRECT_URI }}
+      VITE_LOGOUT_URI: ${{ vars.VITE_LOGOUT_URI }}
+      VITE_GISCUS_REPO: ${{ vars.VITE_GISCUS_REPO }}
+      VITE_GISCUS_REPO_ID: ${{ vars.VITE_GISCUS_REPO_ID }}
+      VITE_GISCUS_CATEGORY: ${{ vars.VITE_GISCUS_CATEGORY }}
+      VITE_GISCUS_CATEGORY_ID: ${{ vars.VITE_GISCUS_CATEGORY_ID }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Check required settings
+        run: |
+          for name in VITE_API_BASE_URL VITE_FILES_ORIGIN VITE_COGNITO_AUTHORITY VITE_COGNITO_CLIENT_ID VITE_COGNITO_DOMAIN; do
+            if [ -z "${!name}" ]; then echo "::error::Repository variable $name is not set"; exit 1; fi
+          done
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: frontend/dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

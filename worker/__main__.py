@@ -1,6 +1,6 @@
 """Entry point: `python -m worker` runs the worker; `python -m worker cleanup` queues an upload cleanup.
 
-In AWS (Phase 5) an EventBridge schedule runs `python -m worker cleanup` once a day.
+The API also queues this cleanup once a day by itself (app/main.py), so no scheduler is needed.
 """
 
 import logging

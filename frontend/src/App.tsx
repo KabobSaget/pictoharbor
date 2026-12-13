@@ -28,7 +28,7 @@ export function App() {
   const [error, setError] = useState<string | null>(
     authConfigured ? null : "Sign-in isn't configured. Set the VITE_COGNITO_* values in frontend/.env.local.",
   );
-  const api = useMemo(() => new Api(async () => (await currentUser())?.access_token ?? null), []);
+  const api = useMemo(() => new Api(async () => (await currentUser())?.access_token ?? null, import.meta.env.VITE_API_BASE_URL ?? ""), []);
   const [me, setMe] = useState<Me | null>(null);
 
   useEffect(() => {

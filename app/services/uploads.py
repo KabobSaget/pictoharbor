@@ -80,7 +80,11 @@ def _part_links(
                 "url": storage.presign_part(
                     session.s3_key, session.s3_upload_id, number, checksum, settings.upload_url_ttl_seconds
                 ),
-                "headers": {"x-amz-checksum-sha256": checksum, "content-type": "application/octet-stream"},
+                "headers": (
+                    {"x-amz-checksum-sha256": checksum, "content-type": "application/octet-stream"}
+                    if storage.signs_part_checksums
+                    else {"content-type": "application/octet-stream"}
+                ),
             }
         )
     return links

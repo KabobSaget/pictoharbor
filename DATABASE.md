@@ -44,8 +44,8 @@ alembic current               # show the applied revision
 alembic check                 # fail if models and migrations have drifted
 ```
 
-Deployed environments run `alembic upgrade head` as a one-off task before the new API
-version starts (set up in Phase 5).
+The self-hosted API runs `alembic upgrade head` each time it starts
+(`deploy/selfhost/compose.yaml`), before it accepts requests.
 
 ## Writing a migration safely
 
@@ -68,16 +68,16 @@ version starts (set up in Phase 5).
 
 ## Backup and restore
 
-- **Production (Phase 5):** Amazon RDS automated backups with point-in-time recovery
-  (7-day retention to start) plus a manual snapshot before every migration.
+- **Self-hosted production:** a nightly `pg_dump` to the Synology, kept 30 days (the `backup`
+  service; see [SELF_HOSTING.md](SELF_HOSTING.md)). Run one by hand before an upgrade:
+  `docker compose exec backup backup.sh`.
 - **Local:**
   ```bash
   pg_dump -Fc -d "$DATABASE_URL_PLAIN" -f pictoharbor.dump
   pg_restore --clean --if-exists -d "$DATABASE_URL_PLAIN" pictoharbor.dump
   ```
   (`DATABASE_URL_PLAIN` is the URL without `+psycopg`, e.g. `postgresql://user:pass@host/db`.)
-- A restore drill (restore into a scratch database and run `alembic current` and the
-  smoke tests) is part of Phase 5.
+- Restore steps are in [SELF_HOSTING.md](SELF_HOSTING.md) and [RUNBOOK.md](RUNBOOK.md).
 
-Photo files are not in the database. Their backup policy is set with S3 versioning and
-lifecycle rules in Phase 3.
+Photo files are not in the database. Self-hosted, the same nightly backup copies them and
+keeps deleted files 30 days.
