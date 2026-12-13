@@ -31,7 +31,9 @@ to 10,000 monthly users.
 
 ## Before you start
 
-You need: Docker (already installed), about 10 GB free for the AI model, the Cloudflare
+You need: Docker Engine with the Compose plugin (install it on Ubuntu with Docker's official
+steps: https://docs.docker.com/engine/install/ubuntu/, then run `sudo usermod -aG docker $USER`
+and sign out and back in), about 10 GB free for the AI model, the Cloudflare
 account that holds `pixelpeaktools.com`, and admin access to the Synology.
 
 ### 1. Synology: create the backup folder (DSM, in a web browser)
@@ -56,17 +58,19 @@ sudo mount -a && ls /mnt/yournas/pictoharbor-backups
 
 ### 3. Cloudflare: create the tunnel (Cloudflare dashboard, in a web browser)
 
-1. **Zero Trust → Networks → Tunnels → Create a tunnel → Cloudflared**. Name it `pictoharbor`.
-2. On "Install and run connectors", choose **Docker** and copy only the long token after
-   `--token`. You'll paste it into `.env` as `TUNNEL_TOKEN`. Don't run the shown command.
-3. **Public hostnames → Add a public hostname**, twice:
+1. **Networking → Tunnels → Create Tunnel**. Name it `pictoharbor` and save.
+2. Open the `pictoharbor` tunnel → **Routes** tab → **Add route → Published application**, twice:
 
-   | Subdomain | Domain | Service type | URL |
-   |---|---|---|---|
-   | `pictoharbor-api` | `pixelpeaktools.com` | HTTP | `api:8000` |
-   | `pictoharbor-files` | `pixelpeaktools.com` | HTTP | `garage:3900` |
+   | Subdomain | Domain | Service URL |
+   |---|---|---|
+   | `pictoharbor-api` | `pixelpeaktools.com` | `http://api:8000` |
+   | `pictoharbor-files` | `pixelpeaktools.com` | `http://garage:3900` |
 
-Cloudflare creates the DNS records for both names.
+   Cloudflare creates the DNS records for both names.
+3. **Overview** tab → **Tunnel token** box (right side): click it to copy the token. You'll paste
+   it into `.env` as `TUNNEL_TOKEN`. Treat it like a password.
+
+The tunnel shows **Inactive** until PictoHarbor starts on the PC, then **Healthy**.
 
 ### 4. Amazon Cognito: production sign-in (AWS Console, or ask Claude to create it)
 

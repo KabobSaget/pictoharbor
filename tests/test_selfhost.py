@@ -318,3 +318,17 @@ def test_configure_selfhosted_checks_queues_and_the_ai_model(monkeypatch: pytest
     assert configure_selfhosted.check_ollama(Settings(ollama_model="moondream")) is None
     problem = configure_selfhosted.check_ollama(Settings(ollama_model="qwen2.5vl:3b"))
     assert problem and "ollama pull qwen2.5vl:3b" in problem
+
+
+def test_env_example_is_safe_for_bash_and_compose() -> None:
+    """setup.sh sources .env with bash, so unquoted values must not contain spaces."""
+    import re
+    from pathlib import Path
+
+    text = (Path(__file__).resolve().parents[1] / "deploy/selfhost/env.example").read_text()
+    for line in text.splitlines():
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        value = line.split("=", 1)[1]
+        if " " in value:
+            assert re.fullmatch(r'"[^"$`\\]*"', value), f"quote this value: {line}"
