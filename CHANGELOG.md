@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.3 — Dependency hold (2026-12-12)
+
+### Changed
+- Dependabot no longer proposes TypeScript 7. typescript-eslint 8.75 (the lint tool) supports
+  TypeScript below 6.1 only, so the TypeScript 7 update failed `npm ci` in CI. TypeScript stays
+  on 6.0.3 until typescript-eslint adds support.
+
 ## 0.5.2 — Setup fix (2026-12-12)
 
 ### Fixed
