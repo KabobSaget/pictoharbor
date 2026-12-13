@@ -1,9 +1,9 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { Api } from "../api";
 import type { Asset, Library } from "../types";
-import { PhotoCard } from "./PhotoCard";
+import { PhotoDetails } from "./PhotoDetails";
 
 afterEach(cleanup);
 
@@ -42,21 +42,28 @@ function asset(overrides: Partial<Asset> = {}): Asset {
   };
 }
 
-function renderCard(a: Asset, library: Library = personal) {
+function renderCard(a: Asset, library: Library = personal, onTag = vi.fn()) {
   const api = new Api(async () => "t");
   render(
-    <PhotoCard api={api} asset={a} library={library} familyLibrary={family} onChanged={vi.fn()} onError={vi.fn()} />,
+    <PhotoDetails
+      api={api}
+      asset={a}
+      library={library}
+      familyLibrary={family}
+      onTag={onTag}
+      onChanged={vi.fn()}
+      onError={vi.fn()}
+    />,
   );
 }
 
-describe("PhotoCard", () => {
+describe("PhotoDetails", () => {
   it("lets the owner review, share and trash their photo", () => {
     renderCard(asset());
     expect(screen.getByRole("button", { name: "Approve" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Share to The Snow Globe" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Move to Trash" })).toBeTruthy();
     expect(screen.getByDisplayValue("2024-07-04_Red-Car.jpg")).toBeTruthy();
-    expect(screen.getByRole("img").getAttribute("src")).toBe("https://s3.example/thumb.webp?sig=1");
     expect(screen.getByRole("button", { name: "Download original" })).toBeTruthy();
   });
 
@@ -78,11 +85,6 @@ describe("PhotoCard", () => {
     expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
   });
 
-  it("explains when a format has no preview yet", () => {
-    renderCard(asset({ thumbnail_url: null }));
-    expect(screen.getByText("No preview for this format yet")).toBeTruthy();
-  });
-
   it("shows a family member's photo read-only", () => {
     renderCard(asset({ is_mine: false, can_edit: false, library_id: "lib-other", shared_into: ["lib-fam"] }), family);
     expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
@@ -97,10 +99,12 @@ describe("PhotoCard", () => {
     expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
   });
 
-  it("shows the category sticker and a button to see the photo bigger", () => {
-    renderCard(asset());
-    expect(screen.getByTitle("Cars & vehicles").textContent).toContain("🚗");
-    expect(screen.getByRole("button", { name: "See this photo bigger" })).toBeTruthy();
+  it("shows the category and size, and searches when a tag is clicked", () => {
+    const onTag = vi.fn();
+    renderCard(asset(), personal, onTag);
+    expect(screen.getByText("Cars & vehicles")).toBeTruthy();
     expect(screen.getByText("2.0 KB")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "car" }));
+    expect(onTag).toHaveBeenCalledWith("car");
   });
 });

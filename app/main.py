@@ -93,7 +93,7 @@ def create_app() -> FastAPI:
     app = FastAPI(
         lifespan=lifespan,
         title="PictoHarbor API",
-        version="0.6.0",
+        version="0.7.0",
         docs_url=None if settings.environment == "production" else "/docs",
         redoc_url=None,
     )

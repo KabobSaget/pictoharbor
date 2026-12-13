@@ -1,7 +1,6 @@
-import { useRef, useState } from "react";
+import { useState } from "react";
 
 import { type Api, formatBytes, statusLabel } from "../api";
-import { categoryLook } from "../categories";
 import type { Asset, Library } from "../types";
 
 interface Props {
@@ -9,15 +8,16 @@ interface Props {
   asset: Asset;
   library: Library;
   familyLibrary: Library | undefined;
+  onTag?: (tag: string) => void;
   onChanged: (message?: string) => void;
   onError: (message: string) => void;
 }
 
-export function PhotoCard({ api, asset, library, familyLibrary, onChanged, onError }: Props) {
+/** Everything about one photo, and what you can do with it. Shown beside the photo in the viewer. */
+export function PhotoDetails({ api, asset, library, familyLibrary, onTag, onChanged, onError }: Props) {
   const [name, setName] = useState(asset.proposed_filename);
   const [collection, setCollection] = useState(asset.collections[0]?.name ?? asset.category ?? "");
   const [busy, setBusy] = useState(false);
-  const viewer = useRef<HTMLDialogElement>(null);
 
   const run = async (action: () => Promise<unknown>, message?: string) => {
     setBusy(true);
@@ -34,49 +34,24 @@ export function PhotoCard({ api, asset, library, familyLibrary, onChanged, onErr
   const inTrash = asset.trashed_at !== null;
   const sharedToFamily = familyLibrary ? asset.shared_into.includes(familyLibrary.id) : false;
   const viewingFamily = library.kind === "family";
+  // Review is for photos waiting for a decision; approved photos just show their details.
   const canReview =
-    asset.can_edit && !inTrash && !["queued", "processing_failed", "invalid_image"].includes(asset.status);
+    asset.can_edit && !inTrash && ["ready_for_review", "needs_ai_setup", "rejected"].includes(asset.status);
 
   return (
-    <article className="card" aria-busy={busy}>
-      <div className="thumb">
-        {asset.thumbnail_url ? (
-          <button className="thumb-button" onClick={() => viewer.current?.showModal()} aria-label="See this photo bigger">
-            <img src={asset.thumbnail_url} alt={asset.description ?? asset.display_filename} loading="lazy" />
-          </button>
-        ) : (
-          <span className="no-preview">No preview for this format yet</span>
-        )}
-        {asset.category && (
-          <span className="sticker" title={asset.category}>
-            <span aria-hidden="true">{categoryLook(asset.category).emoji}</span> {asset.category}
-          </span>
-        )}
-      </div>
-      {asset.thumbnail_url && (
-        <dialog ref={viewer} className="viewer" aria-label={asset.display_filename} onClick={(e) => {
-          if (e.target === viewer.current) viewer.current.close();
-        }}>
-          <img src={asset.preview_url ?? asset.thumbnail_url} alt={asset.description ?? asset.display_filename} />
-          <div className="viewer-bar">
-            <span>{asset.description ?? asset.display_filename}</span>
-            <button className="btn" onClick={() => viewer.current?.close()} autoFocus>
-              Close
-            </button>
-          </div>
-        </dialog>
-      )}
-      <div className="content">
+    <div className="details" aria-busy={busy}>
+      <div className="details-body">
         <span className={`status ${asset.status}`}>{statusLabel(asset.status, asset.job)}</span>
-        <div className="filename">{asset.display_filename}</div>
+        <h2 className="filename">{asset.display_filename}</h2>
+        {asset.category && <span className="category-pill">{asset.category}</span>}
         <p className="desc">
           {asset.description ??
             (asset.status === "queued"
-              ? "Sorting this photo and making a small copy for browsing…"
+              ? "Processing: making a preview and a description…"
               : asset.status === "processing_failed"
-                ? "Something went wrong while sorting this photo. Press Retry to try again."
+                ? "Processing failed. Choose Retry to try again."
                 : asset.status === "invalid_image"
-                  ? "This file isn't a picture PictoHarbor can read. You can move it to Trash."
+                  ? "This file isn't an image PictoHarbor can read. You can move it to Trash."
                   : "")}
         </p>
         <ul className="facts">
@@ -100,15 +75,24 @@ export function PhotoCard({ api, asset, library, familyLibrary, onChanged, onErr
         )}
 
         {asset.tags.length > 0 && (
-          <ul className="tags" aria-label="Tags">
-            {asset.tags.map((t) => (
-              <li key={t} className="tag">
-                {t}
-              </li>
-            ))}
-          </ul>
+          <div className="detail-block">
+            <h3>Tags</h3>
+            <ul className="tags">
+              {asset.tags.map((t) => (
+                <li key={t}>
+                  {onTag ? (
+                    <button className="tag" onClick={() => onTag(t)} title={`Find photos tagged ${t}`}>
+                      {t}
+                    </button>
+                  ) : (
+                    <span className="tag">{t}</span>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </div>
         )}
-        {asset.visible_text && <p className="note">Words in the photo: {asset.visible_text}</p>}
+        {asset.visible_text && <p className="note">Text in photo: {asset.visible_text}</p>}
         <button
           className="link"
           onClick={() =>
@@ -124,7 +108,7 @@ export function PhotoCard({ api, asset, library, familyLibrary, onChanged, onErr
         <div className="actions">
           {inTrash ? (
             <>
-              <button className="btn" disabled={busy} onClick={() => run(() => api.restore(asset.id), "Restored.")}>
+              <button className="btn primary" disabled={busy} onClick={() => run(() => api.restore(asset.id), "Restored.")}>
                 Restore
               </button>
               <button
@@ -147,13 +131,13 @@ export function PhotoCard({ api, asset, library, familyLibrary, onChanged, onErr
               {canReview && (
                 <>
                   <button
-                    className="btn good"
+                    className="btn primary"
                     disabled={busy}
                     onClick={() => run(() => api.decide(asset.id, "approve", name, collection), "Approved.")}
                   >
                     Approve
                   </button>
-                  <button className="btn quiet" disabled={busy} onClick={() => run(() => api.decide(asset.id, "reject"), "Rejected.")}>
+                  <button className="btn" disabled={busy} onClick={() => run(() => api.decide(asset.id, "reject"), "Rejected.")}>
                     Reject
                   </button>
                 </>
@@ -197,6 +181,6 @@ export function PhotoCard({ api, asset, library, familyLibrary, onChanged, onErr
           </div>
         )}
       </div>
-    </article>
+    </div>
   );
 }
