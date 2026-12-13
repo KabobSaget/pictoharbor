@@ -67,6 +67,13 @@ def stats(library_id: uuid.UUID, db: DB, user: CurrentUser) -> dict[str, int]:
     return svc.library_stats(db, access.get_library(db, user, library_id))
 
 
+@router.get("/libraries/{library_id}/categories")
+def category_tiles(library_id: uuid.UUID, db: DB, user: CurrentUser) -> list[dict[str, object]]:
+    """Category tiles for this library: name, photo count and a cover thumbnail."""
+    lib = access.get_library(db, user, library_id)
+    return svc.category_tiles(db, get_storage(), lib, get_settings().view_url_ttl_seconds)
+
+
 @router.post("/libraries/{library_id}/trash/empty")
 def empty_trash(library_id: uuid.UUID, db: DB, user: CurrentUser) -> dict[str, int]:
     lib = access.get_library(db, user, library_id)

@@ -25,10 +25,18 @@ shares one library called **The Snow Globe**.
 - Reads the EXIF capture date and camera, and detects duplicates (SHA-256) within each library.
 - AI description, category, tags, visible text, confidence and a suggested filename
   (stored with provider, model and prompt version).
+- Photos are sorted into 14 everyday categories: People, Cats, Dogs, Other animals,
+  Cars & vehicles, Nature, Places & travel, Parties & holidays, Sports & games, Food,
+  Home & things, Art & crafts, Documents & screenshots, and Everything else.
+- A friendly, colorful design in the Pixel Peak Tools style, made to be easy for ages 8 to 80:
+  two big buttons switch between My Library and The Snow Globe, each library opens on picture
+  tiles for its categories, and every photo can be opened bigger. Text is at least 18 px,
+  buttons are at least 48 px tall, and the Snow Globe's falling snow stops for anyone whose
+  device asks for reduced motion.
 - Review: approve (rename the display name, file into a collection) or reject. Originals
   are never renamed or changed.
-- Search by filename, description, tags, visible text and category. The web app filters by
-  status and collection; the API also filters by category.
+- Search by filename, description, tags, visible text and category. The web app also opens
+  photos by category, album, "Needs a look" (waiting for review) and Trash.
 - Share your photos to The Snow Globe, or remove them again (your original is kept).
 - **Trash → Delete forever** to free storage. Nothing is ever deleted automatically.
 - Account deletion (`POST /api/me/delete`, API only for now) removes everything the user

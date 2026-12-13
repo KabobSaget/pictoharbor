@@ -8,7 +8,7 @@ from sqlalchemy import select
 
 from app.db.models import AIAnalysis, AuditEvent
 from app.db.session import get_sessionmaker
-from app.services.ai import AnalysisResult, ProviderError
+from app.services.ai import PROMPT_VERSION, AnalysisResult, ProviderError
 from tests.conftest import RUNNER, auth, heic_bytes, jpeg_bytes, new_sub, personal_library, stored_keys, upload
 
 
@@ -20,7 +20,7 @@ class FakeProvider:
         self.result = result or AnalysisResult(
             description="A red sports car parked by the sea.",
             subject="Red Car",
-            category="Vehicles & Motorsports",
+            category="Cars & vehicles",
             tags=["car", "red", "coast"],
             visible_text="PIT 7",
             confidence=88,
@@ -119,12 +119,12 @@ def test_analysis_results_are_stored_with_model_info(client: TestClient, provide
     assert asset["status"] == "ready_for_review"
     assert asset["proposed_filename"] == "2024-07-04_Red-Car.jpg"
     assert asset["display_filename"] == "IMG_1234.jpg"  # nothing renamed before approval
-    assert asset["category"] == "Vehicles & Motorsports"
+    assert asset["category"] == "Cars & vehicles"
     assert asset["tags"] == ["car", "coast", "red"]
     assert asset["ai_model"] == "fake-vision-1"
     with get_sessionmaker()() as db:
         row = db.scalars(select(AIAnalysis)).one()
-        assert (row.provider, row.prompt_version, row.confidence) == ("fake", "2026-12-12.1", 88)
+        assert (row.provider, row.prompt_version, row.confidence) == ("fake", PROMPT_VERSION, 88)
 
 
 def test_failed_processing_shows_retry_and_retry_works(
@@ -182,7 +182,7 @@ def test_approve_defaults_to_suggestion_and_category(client: TestClient, provide
     photo = upload(client, sub, lib, jpeg_bytes(taken="2023:01:02 03:04:05"))["id"]
     body = client.post(f"/api/assets/{photo}/decision", headers=auth(sub), json={"action": "approve"}).json()
     assert body["display_filename"] == "2023-01-02_Red-Car.jpg"
-    assert [c["name"] for c in body["collections"]] == ["Vehicles & Motorsports"]
+    assert [c["name"] for c in body["collections"]] == ["Cars & vehicles"]
 
 
 def test_reject_and_invalid_action(client: TestClient, provider: FakeProvider) -> None:
@@ -227,5 +227,43 @@ def test_category_filter(client: TestClient, provider: FakeProvider) -> None:
     lib = personal_library(client, sub)
     upload(client, sub, lib, jpeg_bytes())
     h = auth(sub)
-    assert len(client.get(f"/api/libraries/{lib}/assets?category=Vehicles %26 Motorsports", headers=h).json()) == 1
+    assert len(client.get(f"/api/libraries/{lib}/assets?category=Cars %26 vehicles", headers=h).json()) == 1
     assert client.get(f"/api/libraries/{lib}/assets?category=Food", headers=h).json() == []
+
+
+def test_category_tiles_count_photos_and_pick_a_cover(client: TestClient, provider: FakeProvider) -> None:
+    from app.db.models import DEFAULT_CATEGORIES
+
+    sub = new_sub()
+    lib = personal_library(client, sub)
+    h = auth(sub)
+    empty = client.get(f"/api/libraries/{lib}/categories", headers=h).json()
+    assert [t["name"] for t in empty] == DEFAULT_CATEGORIES  # fixed order, so tiles never jump around
+    assert all(t["count"] == 0 and t["cover_url"] is None for t in empty)
+
+    upload(client, sub, lib, jpeg_bytes())
+    upload(client, sub, lib, jpeg_bytes(color="green"))
+    tiles = {t["name"]: t for t in client.get(f"/api/libraries/{lib}/categories", headers=h).json()}
+    assert tiles["Cars & vehicles"]["count"] == 2
+    assert tiles["Cars & vehicles"]["cover_url"]
+    assert tiles["Cats"]["count"] == 0
+
+    photo = client.get(f"/api/libraries/{lib}/assets", headers=h).json()[0]["id"]
+    client.post(f"/api/assets/{photo}/trash", headers=h)
+    tiles = {t["name"]: t for t in client.get(f"/api/libraries/{lib}/categories", headers=h).json()}
+    assert tiles["Cars & vehicles"]["count"] == 1  # Trash isn't counted
+
+
+def test_category_tiles_are_private_to_members(client: TestClient, provider: FakeProvider) -> None:
+    owner, stranger = new_sub(), new_sub()
+    lib = personal_library(client, owner)
+    personal_library(client, stranger)
+    assert client.get(f"/api/libraries/{lib}/categories", headers=auth(stranger)).status_code == 404
+
+
+def test_old_and_unknown_ai_categories_are_mapped(client: TestClient, provider: FakeProvider) -> None:
+    provider.result.category = "Animals"  # an answer in the old category list
+    sub = new_sub()
+    lib = personal_library(client, sub)
+    upload(client, sub, lib, jpeg_bytes())
+    assert client.get(f"/api/libraries/{lib}/assets", headers=auth(sub)).json()[0]["category"] == "Other animals"

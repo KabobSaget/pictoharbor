@@ -7,15 +7,15 @@ import { type UploadDeps, UploadTask, xhrPutPart } from "../uploader";
 const PARALLEL_FILES = 2;
 
 const LABELS: Record<UploadTask["state"], string> = {
-  waiting: "Waiting",
-  hashing: "Checking file",
+  waiting: "Waiting its turn",
+  hashing: "Checking the file",
   uploading: "Uploading",
   paused: "Paused",
-  finishing: "Finishing",
-  done: "Added",
-  duplicate: "Already in this library",
+  finishing: "Almost done",
+  done: "Added!",
+  duplicate: "Already here, so skipped",
   cancelled: "Cancelled",
-  error: "Failed",
+  error: "Didn't upload",
 };
 
 interface Props {
@@ -78,38 +78,34 @@ export function UploadPanel({ api, library, onUploaded }: Props) {
   const busy = tasks.some((t) => !["done", "duplicate", "cancelled", "error"].includes(t.state));
 
   return (
-    <section className="panel">
-      <div className="row between">
-        <div>
-          <h2>Add photos to {name}</h2>
-          <div className="muted">
-            Up to {limits ? formatBytes(limits.max_bytes) : "100 MB"} per photo · uploads resume if your connection
-            drops · originals are never changed.
-          </div>
-        </div>
-        <label className="btn" aria-disabled={!deps}>
-          Choose photos
-          <input
-            ref={fileInput}
-            className="hidden"
-            type="file"
-            accept="image/*,.heic,.heif"
-            multiple
-            disabled={!deps}
-            onChange={(e) => add(e.target.files)}
-          />
-        </label>
-      </div>
-      <div
-        className="drop"
+    <section className="upload-panel" aria-label={`Add photos to ${name}`}>
+      <label
+        className={`drop ${deps ? "" : "disabled"}`}
         onDragOver={(e) => e.preventDefault()}
         onDrop={(e) => {
           e.preventDefault();
           add(e.dataTransfer.files);
         }}
       >
-        <b>Drop photos here</b>
-      </div>
+        <span className="drop-emoji" aria-hidden="true">
+          📸
+        </span>
+        <span className="drop-title">Choose photos to add to {name}</span>
+        <span className="drop-hint">
+          Or drag them here. Up to {limits ? formatBytes(limits.max_bytes) : "100 MB"} each. Your originals are never
+          changed.
+        </span>
+        <span className="btn big">Choose photos</span>
+        <input
+          ref={fileInput}
+          className="sr-only"
+          type="file"
+          accept="image/*,.heic,.heif"
+          multiple
+          disabled={!deps}
+          onChange={(e) => add(e.target.files)}
+        />
+      </label>
 
       {tasks.length > 0 && (
         <ul className="uploads" aria-label="Uploads">
@@ -117,26 +113,26 @@ export function UploadPanel({ api, library, onUploaded }: Props) {
             <li key={`${task.file.name}-${i}`} className={`upload ${task.state}`}>
               <div className="row between">
                 <span className="filename">{task.file.name}</span>
-                <span className="muted small">
+                <span className="upload-state">
                   {LABELS[task.state]}
                   {task.error ? `: ${task.error}` : ""}
                 </span>
               </div>
               <progress max={1} value={task.progress} aria-label={`${task.file.name} progress`} />
-              <div className="row small">
-                <span className="muted">{formatBytes(task.file.size)}</span>
+              <div className="row">
+                <span>{formatBytes(task.file.size)}</span>
                 {task.state === "uploading" && (
-                  <button className="link" onClick={() => task.pause()}>
+                  <button className="btn ghost small" onClick={() => task.pause()}>
                     Pause
                   </button>
                 )}
                 {(task.state === "paused" || (task.state === "error" && task.file.size <= (limits?.max_bytes ?? 0))) && (
-                  <button className="link" onClick={() => void task.resume()}>
+                  <button className="btn ghost small" onClick={() => void task.resume()}>
                     {task.state === "paused" ? "Resume" : "Retry"}
                   </button>
                 )}
                 {["waiting", "hashing", "uploading", "paused", "error"].includes(task.state) && (
-                  <button className="link danger" onClick={() => void task.cancel()}>
+                  <button className="btn ghost small" onClick={() => void task.cancel()}>
                     Cancel
                   </button>
                 )}
@@ -145,7 +141,7 @@ export function UploadPanel({ api, library, onUploaded }: Props) {
           ))}
         </ul>
       )}
-      {busy && <p className="note">Keep this page open until uploads finish. You can pause and resume them.</p>}
+      {busy && <p className="hint">Keep this page open until your photos finish uploading.</p>}
     </section>
   );
 }

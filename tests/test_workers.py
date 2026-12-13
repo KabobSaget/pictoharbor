@@ -48,7 +48,7 @@ class FakeProvider:
             self.on_call()
         if self.calls <= self.fail_times:
             raise ProviderError("Timeout")
-        return AnalysisResult(description="A test photo.", subject="Test", category="Miscellaneous", tags=["test"])
+        return AnalysisResult(description="A test photo.", subject="Test", category="Everything else", tags=["test"])
 
 
 def upload_without_processing(client: TestClient, sub: str, lib: str, data: bytes) -> str:
@@ -398,7 +398,7 @@ def test_bedrock_request_and_response_format() -> None:
     )
     with stub:
         result = BedrockProvider("us.amazon.nova-lite-v1:0", client).analyze(b"RIFFdata", "image/webp")
-    assert result.category == "Vehicles & Motorsports"
+    assert result.category == "Cars & vehicles"  # old names map to the new categories
     assert result.tags == ["car", "red"]
     assert result.confidence == 91
 
@@ -417,3 +417,14 @@ def test_bedrock_errors_keep_only_the_error_type() -> None:
 
 def test_sqs_endpoint_is_the_emulator() -> None:
     assert get_queue_client()._sqs.meta.endpoint_url == S3_ENDPOINT
+
+
+def test_normalize_category_handles_new_old_and_unknown_names() -> None:
+    from app.services.ai import normalize_category
+
+    assert normalize_category("Dogs") == "Dogs"
+    assert normalize_category("  cats ") == "Cats"
+    assert normalize_category("Screenshots") == "Documents & screenshots"
+    assert normalize_category("Architecture") == "Places & travel"
+    assert normalize_category("Spaceships") == "Everything else"
+    assert normalize_category(None) == "Everything else"

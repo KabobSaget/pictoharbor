@@ -13,22 +13,59 @@ from typing import Any, Protocol
 
 from app.core.config import Settings
 
-PROMPT_VERSION = "2026-12-12.1"
+PROMPT_VERSION = "2026-12-13.1"
 
-PROMPT = """Analyze this photograph for a personal photo library. Return JSON only with:
-description (one concise factual sentence), category (one of People, Animals, Plants & Nature, \
-Vehicles & Motorsports, Travel & Locations, Sports, Events, Architecture, Food, Products, Documents, \
-Screenshots, Artwork, Miscellaneous), subject (short filename-safe subject), tags (array of 3-8 concise \
-tags), visible_text (text clearly readable in image or empty string), confidence (integer 0-100). \
+CATEGORY_CHOICES = (
+    "People, Cats, Dogs, Other animals, Cars & vehicles, Nature, Places & travel, Parties & holidays, "
+    "Sports & games, Food, Home & things, Art & crafts, Documents & screenshots, Everything else"
+)
+
+PROMPT = f"""Analyze this photograph for a family photo library. Return JSON only with:
+description (one concise factual sentence), category (exactly one of {CATEGORY_CHOICES}; use Cats or \
+Dogs when a cat or dog is the main subject), subject (short filename-safe subject), tags (array of 3-8 \
+concise tags), visible_text (text clearly readable in image or empty string), confidence (integer 0-100). \
 Do not identify people by name, infer sensitive traits, or invent species, locations, dates, or events. \
 If uncertain, say so."""
+
+# Older or near-miss answers mapped to the current categories.
+CATEGORY_ALIASES = {
+    "animals": "Other animals",
+    "animal": "Other animals",
+    "pets": "Other animals",
+    "cat": "Cats",
+    "dog": "Dogs",
+    "plants & nature": "Nature",
+    "vehicles & motorsports": "Cars & vehicles",
+    "vehicles": "Cars & vehicles",
+    "cars": "Cars & vehicles",
+    "travel & locations": "Places & travel",
+    "architecture": "Places & travel",
+    "travel": "Places & travel",
+    "events": "Parties & holidays",
+    "sports": "Sports & games",
+    "products": "Home & things",
+    "documents": "Documents & screenshots",
+    "screenshots": "Documents & screenshots",
+    "artwork": "Art & crafts",
+    "miscellaneous": "Everything else",
+    "other": "Everything else",
+}
+
+
+def normalize_category(value: object) -> str:
+    """Returns one of the current categories, mapping old names and anything unknown."""
+    from app.db.models import DEFAULT_CATEGORIES, FALLBACK_CATEGORY
+
+    text = str(value or "").strip()
+    by_lower = {c.lower(): c for c in DEFAULT_CATEGORIES}
+    return by_lower.get(text.lower()) or CATEGORY_ALIASES.get(text.lower()) or FALLBACK_CATEGORY
 
 
 @dataclass
 class AnalysisResult:
     description: str = ""
     subject: str = ""
-    category: str = "Miscellaneous"
+    category: str = "Everything else"
     tags: list[str] = field(default_factory=list)
     visible_text: str = ""
     confidence: int = 0
@@ -55,7 +92,7 @@ def parse_result(payload: dict[str, object]) -> AnalysisResult:
     return AnalysisResult(
         description=str(payload.get("description") or "")[:2000],
         subject=str(payload.get("subject") or "photo")[:120],
-        category=str(payload.get("category") or "Miscellaneous")[:60],
+        category=normalize_category(payload.get("category")),
         tags=tags[:8],
         visible_text=str(payload.get("visible_text") or "")[:4000],
         confidence=confidence,
