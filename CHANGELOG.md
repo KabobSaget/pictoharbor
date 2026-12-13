@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.6.1 — Email on the contact page (2026-12-13)
+
+### Added
+- Contact page: big **Email us** and **Ask for an invitation** buttons, so family members
+  without a GitHub account can write in. Both go to pictoharbor@pixelpeaktools.com, which
+  forwards to the Pixel Peak Tools inbox. The invitation email opens with a short template
+  (name and sign-in email address).
+- GitHub's "New issue" page now also offers "Email us instead".
+
+### Changed
+- The contact page leads with email; GitHub issues and comments sit under "If you use GitHub".
+- Security reports go to security@pixelpeaktools.com and Code of Conduct reports to
+  conduct@pixelpeaktools.com (CONTRIBUTING.md, CODE_OF_CONDUCT.md), instead of the inbox's
+  Gmail address.
+
 ## 0.6.0 — A friendlier, more playful app (2026-12-13)
 
 ### Added

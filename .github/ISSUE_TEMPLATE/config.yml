@@ -3,3 +3,6 @@ contact_links:
   - name: Report a security problem privately
     url: https://github.com/KabobSaget/pictoharbor/blob/main/CONTRIBUTING.md#security
     about: Please don't post security problems in public issues.
+  - name: Email us instead (no GitHub account needed)
+    url: mailto:pictoharbor@pixelpeaktools.com
+    about: Questions, invitations or anything private. PictoHarbor is invite-only for the Snow family.
