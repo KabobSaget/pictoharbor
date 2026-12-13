@@ -267,6 +267,8 @@ def test_tag_folders_need_two_photos_and_filter_by_tag(client: TestClient, provi
     folders = client.get(f"/api/libraries/{lib}/tags", headers=h).json()
     assert [(f["name"], f["count"]) for f in folders] == [("beach", 3), ("hawaii", 2)]  # "dog" is used once
     assert all(f["cover_url"] for f in folders)
+    covers = [f["cover_url"].split("?")[0] for f in folders]
+    assert len(set(covers)) == 2  # each folder gets a different cover when it can
     found = client.get(f"/api/libraries/{lib}/assets", params={"tag": "Hawaii"}, headers=h).json()
     assert sorted(x["id"] for x in found) == sorted([a, b])
     client.post(f"/api/assets/{b}/trash", headers=h)  # Trash doesn't count

@@ -9,19 +9,22 @@ import { UploadPanel } from "./components/UploadPanel";
 import { aspectRatio, groupByMonth } from "./photos";
 import { useInstallPrompt } from "./pwa";
 import { navigate, usePath } from "./router";
-import { NEXT_THEME, THEME_LABEL, useTheme } from "./theme";
-import type { Asset, CategoryTile, CollectionRef, Library, Me, Stats } from "./types";
+import { NEXT_THEME, THEME_HINT, THEME_LABEL, useTheme } from "./theme";
+import type { Asset, CategoryTile, CollectionRef, Library, Me, Stats, TagFolder } from "./types";
+import { WORDS } from "./words";
 
 /** Which photos are showing in the current library. */
 export type View =
   | { kind: "all" }
   | { kind: "category"; name: string }
   | { kind: "album"; id: string; name: string }
-  | { kind: "review" }
+  | { kind: "tag"; name: string }
+  | { kind: "tags" }
   | { kind: "trash" }
   | { kind: "search"; q: string };
 
 const PAGE = 120;
+const SIDEBAR_FOLDERS = 5; // the rest are on the tag folders page
 
 export function App() {
   const [phase, setPhase] = useState<"loading" | "signed-out" | "ready" | "error">(
@@ -90,14 +93,15 @@ function Welcome() {
       <img className="welcome-logo" src="/icons/icon-192.png" alt="" width={88} height={88} />
       <h1>PictoHarbor</h1>
       <p className="welcome-lead">The Snow family's photos, together in one place.</p>
+      <p className="welcome-tagline">{WORDS.appTagline}</p>
       <ul className="welcome-points">
         <li>
-          <b>My Library</b> keeps your own photos private.
+          <b>{WORDS.myLibrary}</b> keeps your own photos private.
         </li>
         <li>
           <b>The Snow Globe</b> is shared with the whole family.
         </li>
-        <li>Photos are sorted and searchable automatically.</li>
+        <li>Caption it, tag it, find it later. No subscription required.</li>
       </ul>
       <button className="btn primary large" onClick={() => void signIn()}>
         Sign in
@@ -172,10 +176,12 @@ function viewTitle(view: View, libraryName: string): string {
     case "category":
     case "album":
       return view.name;
-    case "review":
-      return "Review";
+    case "tag":
+      return `#${view.name}`;
+    case "tags":
+      return WORDS.tagsHeading;
     case "trash":
-      return "Trash";
+      return WORDS.trash;
     case "search":
       return `Results for "${view.q}"`;
   }
@@ -213,6 +219,7 @@ function LibraryView({ api, me }: { api: Api; me: Me }) {
   const [tiles, setTiles] = useState<CategoryTile[]>([]);
   const [stats, setStats] = useState<Stats | null>(null);
   const [albums, setAlbums] = useState<CollectionRef[]>([]);
+  const [folders, setFolders] = useState<TagFolder[]>([]);
   const [processing, setProcessing] = useState(false);
   const [q, setQ] = useState("");
   const [message, setMessage] = useState<string | null>(null);
@@ -227,21 +234,22 @@ function LibraryView({ api, me }: { api: Api; me: Me }) {
         ? { category: view.name }
         : view.kind === "album"
           ? { collection_id: view.id }
-          : view.kind === "review"
-            ? { status: "ready_for_review" }
+          : view.kind === "tag"
+            ? { tag: view.name }
             : view.kind === "trash"
               ? { trashed: true }
               : view.kind === "search"
                 ? { q: view.q }
                 : {};
-    const [t, s, cols, waiting, list] = await Promise.all([
+    const [t, s, cols, tagFolders, waiting, list] = await Promise.all([
       api.categoryTiles(library.id),
       api.stats(library.id),
       api.collections(library.id),
+      api.tagFolders(library.id),
       api.assets(library.id, { status: "queued", limit: 1 }),
-      api.assets(library.id, { ...query, limit }),
+      view.kind === "tags" ? Promise.resolve([]) : api.assets(library.id, { ...query, limit }),
     ]);
-    return { t, s, cols, processing: waiting.length > 0, list };
+    return { t, s, cols, tagFolders, processing: waiting.length > 0, list };
   }, [api, library, view, limit]);
 
   const load = useCallback(
@@ -252,6 +260,7 @@ function LibraryView({ api, me }: { api: Api; me: Me }) {
           setTiles(data.t);
           setStats(data.s);
           setAlbums(data.cols);
+          setFolders(data.tagFolders);
           setProcessing(data.processing);
           setAssets(data.list);
         })
@@ -283,7 +292,7 @@ function LibraryView({ api, me }: { api: Api; me: Me }) {
 
   if (!library) return <Shell me={me}>No library found. Ask a family admin to invite you again.</Shell>;
 
-  const libraryName = library.kind === "family" ? library.name : "My Library";
+  const libraryName = library.kind === "family" ? library.name : WORDS.myLibrary;
   const show = (next: View) => {
     setView(next);
     setLimit(PAGE);
@@ -299,14 +308,13 @@ function LibraryView({ api, me }: { api: Api; me: Me }) {
   const browsing = view.kind === "all" || view.kind === "category";
   const empty =
     view.kind === "trash"
-      ? "Trash is empty."
-      : view.kind === "review"
-        ? "Nothing to review. You're all caught up."
-        : view.kind === "search"
-          ? "No photos match your search. Try another word."
-          : view.kind === "all"
-            ? "No photos yet. Choose Upload to add some."
-            : "No photos here yet.";
+      ? WORDS.emptyTrash_
+      : view.kind === "search"
+        ? WORDS.emptySearch
+        : view.kind === "all"
+          ? WORDS.emptyLibrary
+          : WORDS.emptyFolder;
+  const inLibraryView = view.kind === "all" || view.kind === "category" || view.kind === "search";
 
   return (
     <div className="app">
@@ -316,12 +324,12 @@ function LibraryView({ api, me }: { api: Api; me: Me }) {
           PictoHarbor
         </div>
         <nav className="sidebar-nav">
-          <p className="sidebar-heading">Libraries</p>
+          <p className="sidebar-heading">{WORDS.librariesHeading}</p>
           {personal && (
             <SideItem
               icon="photos"
-              label="My Library"
-              active={library.id === personal.id && view.kind !== "review" && view.kind !== "trash" && view.kind !== "album"}
+              label={WORDS.myLibrary}
+              active={library.id === personal.id && inLibraryView}
               onClick={() => switchTo(personal)}
             />
           )}
@@ -329,13 +337,15 @@ function LibraryView({ api, me }: { api: Api; me: Me }) {
             <SideItem
               icon="shared"
               label={family.name}
-              active={library.id === family.id && view.kind !== "review" && view.kind !== "trash" && view.kind !== "album"}
+              active={library.id === family.id && inLibraryView}
               onClick={() => switchTo(family)}
             />
           )}
           {albums.length > 0 && (
             <>
-              <p className="sidebar-heading">Albums in {libraryName}</p>
+              <p className="sidebar-heading" title={`${WORDS.albumsHint} in ${libraryName}`}>
+                {WORDS.albumsHeading} <span className="sidebar-sub">(albums)</span>
+              </p>
               {albums.map((a) => (
                 <SideItem
                   key={a.id}
@@ -347,15 +357,27 @@ function LibraryView({ api, me }: { api: Api; me: Me }) {
               ))}
             </>
           )}
-          <p className="sidebar-heading">Manage</p>
+          <p className="sidebar-heading">
+            {WORDS.tagsHeading} <span className="sidebar-sub">(tags)</span>
+          </p>
+          {folders.slice(0, SIDEBAR_FOLDERS).map((f) => (
+            <SideItem
+              key={f.name}
+              icon="tag"
+              label={f.name}
+              count={f.count}
+              active={view.kind === "tag" && view.name === f.name}
+              onClick={() => show({ kind: "tag", name: f.name })}
+            />
+          ))}
           <SideItem
-            icon="review"
-            label="Review"
-            count={stats?.pending}
-            active={view.kind === "review"}
-            onClick={() => show({ kind: "review" })}
+            icon="tag"
+            label={folders.length > SIDEBAR_FOLDERS ? `All ${folders.length} tag folders` : folders.length ? "All tag folders" : "How tag folders work"}
+            active={view.kind === "tags"}
+            onClick={() => show({ kind: "tags" })}
           />
-          <SideItem icon="trash" label="Trash" active={view.kind === "trash"} onClick={() => show({ kind: "trash" })} />
+          <p className="sidebar-heading">Clean-up</p>
+          <SideItem icon="trash" label={WORDS.trash} active={view.kind === "trash"} onClick={() => show({ kind: "trash" })} />
         </nav>
         <div className="sidebar-foot">
           {stats && (
@@ -363,7 +385,7 @@ function LibraryView({ api, me }: { api: Api; me: Me }) {
               {library.kind === "family" ? "Uploaded here" : "Storage used"}: {formatBytes(stats.storage_bytes)}
             </p>
           )}
-          <button className="sideitem" onClick={() => setTheme(NEXT_THEME[theme])}>
+          <button className="sideitem" onClick={() => setTheme(NEXT_THEME[theme])} title={THEME_HINT[theme]}>
             <Icon name={theme === "dark" ? "moon" : theme === "light" ? "sun" : "contrast"} />
             <span className="sideitem-label">{THEME_LABEL[theme]}</span>
           </button>
@@ -382,6 +404,7 @@ function LibraryView({ api, me }: { api: Api; me: Me }) {
             <Icon name="signout" />
             <span className="sideitem-label">Sign out</span>
           </button>
+          <p className="sidebar-joke">{WORDS.footer}</p>
         </div>
       </aside>
 
@@ -391,8 +414,10 @@ function LibraryView({ api, me }: { api: Api; me: Me }) {
             <h1>{viewTitle(view, libraryName)}</h1>
             <p className="subtitle">
               {view.kind === "all" && stats
-                ? `${stats.total.toLocaleString()} ${stats.total === 1 ? "photo" : "photos"}${processing ? ", some still processing" : ""}`
-                : `${assets.length.toLocaleString()} ${assets.length === 1 ? "photo" : "photos"}${view.kind === "all" ? "" : ` in ${libraryName}`}`}
+                ? `${stats.total.toLocaleString()} ${stats.total === 1 ? "photo" : "photos"}${processing ? `, ${WORDS.stillDeveloping}` : ""}`
+                : view.kind === "tags"
+                  ? WORDS.tagsHint
+                  : `${assets.length.toLocaleString()} ${assets.length === 1 ? "photo" : "photos"} in ${libraryName}`}
             </p>
           </div>
           <form
@@ -411,22 +436,22 @@ function LibraryView({ api, me }: { api: Api; me: Me }) {
             <input
               id="search"
               type="search"
-              placeholder="Search photos, tags, text…"
+              placeholder={WORDS.searchPlaceholder}
               value={q}
               maxLength={100}
               onChange={(e) => setQ(e.target.value)}
             />
           </form>
           <button className="btn primary" aria-expanded={showUpload} onClick={() => setShowUpload((v) => !v)}>
-            <Icon name={showUpload ? "close" : "upload"} />
-            {showUpload ? "Close" : "Upload"}
+            <Icon name={showUpload ? "close" : "camera"} />
+            {showUpload ? WORDS.uploadClose : WORDS.upload}
           </button>
         </header>
 
         {browsing && chips.length > 0 && (
           <div className="chips" role="toolbar" aria-label="Filter by category">
             <button className={`chip ${view.kind === "all" ? "on" : ""}`} aria-pressed={view.kind === "all"} onClick={() => show({ kind: "all" })}>
-              All
+              {WORDS.everything}
             </button>
             {chips.map((c) => {
               const on = view.kind === "category" && view.name === c.name;
@@ -465,27 +490,25 @@ function LibraryView({ api, me }: { api: Api; me: Me }) {
 
         {view.kind === "trash" && assets.length > 0 && (
           <div className="banner">
-            <span>Photos in Trash still use storage. Nothing is deleted unless you choose Delete forever.</span>
+            <span>{WORDS.trashBanner}</span>
             <button
               className="btn danger"
               onClick={() => {
-                if (!window.confirm(`Delete all ${assets.length} photos in Trash forever? This can't be undone.`)) return;
+                if (!window.confirm(`Delete all ${assets.length} photos in ${WORDS.trash} forever? This can't be undone.`)) return;
                 api
                   .emptyTrash(library.id)
                   .then((r) => {
                     setMessage(`Deleted ${r.deleted} photos forever and freed ${formatBytes(r.bytes_freed)}.`);
                     return load();
                   })
-                  .catch((e: unknown) => setMessage(e instanceof Error ? e.message : "Couldn't empty Trash. Try again."));
+                  .catch((e: unknown) => setMessage(e instanceof Error ? e.message : "Couldn't empty it. Try again."));
               }}
             >
-              Empty Trash
+              {WORDS.emptyTrash}
             </button>
           </div>
         )}
-        {view.kind === "review" && assets.length > 0 && (
-          <p className="banner">Open a photo to approve or change its suggested name and album, or reject the suggestion.</p>
-        )}
+        {view.kind === "tags" && <TagFolders folders={folders} onOpen={(name) => show({ kind: "tag", name })} />}
 
         {groups.map((group) => (
           <section key={group.label} className="month" aria-label={group.label}>
@@ -497,7 +520,7 @@ function LibraryView({ api, me }: { api: Api; me: Me }) {
             </div>
           </section>
         ))}
-        {assets.length === 0 && <p className="empty">{empty}</p>}
+        {assets.length === 0 && view.kind !== "tags" && <p className="empty">{empty}</p>}
         {assets.length >= limit && (
           <div className="more">
             <button className="btn" onClick={() => setLimit((n) => n + PAGE)}>
@@ -513,7 +536,7 @@ function LibraryView({ api, me }: { api: Api; me: Me }) {
         {personal && (
           <button className={`tab ${library.id === personal.id && browsing ? "active" : ""}`} onClick={() => switchTo(personal)}>
             <Icon name="photos" />
-            My Library
+            {WORDS.myLibrary}
           </button>
         )}
         {family && (
@@ -522,13 +545,13 @@ function LibraryView({ api, me }: { api: Api; me: Me }) {
             {family.name}
           </button>
         )}
-        <button className={`tab ${view.kind === "review" ? "active" : ""}`} onClick={() => show({ kind: "review" })}>
-          <Icon name="review" />
-          Review
+        <button className={`tab ${view.kind === "tags" || view.kind === "tag" ? "active" : ""}`} onClick={() => show({ kind: "tags" })}>
+          <Icon name="tag" />
+          {WORDS.tagsTab}
         </button>
         <button className={`tab ${view.kind === "trash" ? "active" : ""}`} onClick={() => show({ kind: "trash" })}>
           <Icon name="trash" />
-          Trash
+          {WORDS.trashTab}
         </button>
       </nav>
 
@@ -539,11 +562,9 @@ function LibraryView({ api, me }: { api: Api; me: Me }) {
           index={viewer}
           library={library}
           familyLibrary={family}
+          albums={albums}
           onIndex={setViewer}
-          onTag={(tag) => {
-            setQ(tag);
-            show({ kind: "search", q: tag });
-          }}
+          onTag={(tag) => show({ kind: "tag", name: tag })}
           onChanged={(m) => {
             if (m) setMessage(m);
             void load();
@@ -556,10 +577,9 @@ function LibraryView({ api, me }: { api: Api; me: Me }) {
 }
 
 const NOTE: Partial<Record<Asset["status"], string>> = {
-  queued: "Processing",
+  queued: WORDS.developing,
   processing_failed: "Failed",
   invalid_image: "Not an image",
-  ready_for_review: "Review",
 };
 
 /** One photo in the grid. Its width follows the photo's shape so every row lines up (Flickr-style). */
@@ -580,6 +600,24 @@ export function Thumb({ asset, onOpen }: { asset: Asset; onOpen: () => void }) {
       )}
       {note && <span className={`thumb-note ${asset.status}`}>{note}</span>}
     </button>
+  );
+}
+
+/** The "Tag, You're It" page: one tile per tag folder (tags used on two or more photos). */
+function TagFolders({ folders, onOpen }: { folders: TagFolder[]; onOpen: (name: string) => void }) {
+  if (folders.length === 0) return <p className="empty">{WORDS.emptyTags}</p>;
+  return (
+    <ul className="folders">
+      {folders.map((f) => (
+        <li key={f.name}>
+          <button className="folder" onClick={() => onOpen(f.name)} aria-label={`${f.name}, ${f.count} photos`}>
+            {f.cover_url ? <img src={f.cover_url} alt="" loading="lazy" /> : <span className="folder-empty" />}
+            <span className="folder-name">#{f.name}</span>
+            <span className="folder-count">{f.count} photos</span>
+          </button>
+        </li>
+      ))}
+    </ul>
   );
 }
 

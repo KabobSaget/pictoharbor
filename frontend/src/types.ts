@@ -38,6 +38,10 @@ export interface Asset {
   description: string | null;
   category: string | null;
   tags: string[];
+  /** The AI's tag ideas that aren't on the photo yet. People choose the real tags. */
+  suggested_tags: string[];
+  /** Where the photo was taken, typed by people. */
+  location: string | null;
   visible_text: string | null;
   confidence: number | null;
   ai_model: string | null;
@@ -77,4 +81,19 @@ export interface CategoryTile {
   name: string;
   count: number;
   cover_url: string | null;
+}
+
+/** A tag used on two or more photos: it gets its own folder. */
+export interface TagFolder {
+  name: string;
+  count: number;
+  cover_url: string | null;
+}
+
+/** Caption This: fields left out stay as they are. */
+export interface LabelChange {
+  name?: string;
+  location?: string;
+  album?: string;
+  tags?: string[];
 }

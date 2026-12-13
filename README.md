@@ -1,7 +1,7 @@
 # PictoHarbor
 
-A private family photo library with AI descriptions, filename suggestions, review and
-approval, collections and search. Each person has a private library, and the family
+A private family photo library with AI descriptions, captions, tags, albums and search.
+Think Apple Photos minus the Apple, or Google Photos minus the Googling. Each person has a private library, and the family
 shares one library called **The Snow Globe**.
 
 > **Status: Production Foundation, Phase 5 of 6 (free self-hosted deployment).**
@@ -13,9 +13,13 @@ shares one library called **The Snow Globe**.
 | --- | --- |
 | ![My Library in the light theme: sidebar, category chips and photos grouped by month](docs/screenshots/library-light.jpg) | ![My Library in the dark theme](docs/screenshots/library-dark.jpg) |
 
-| Photo viewer | Phone |
+| Photo viewer with Caption This | Phone |
 | --- | --- |
-| ![Full-screen photo viewer with the Info panel open](docs/screenshots/photo-viewer.jpg) | ![My Library on a phone, with the bottom tab bar](docs/screenshots/phone.jpg) |
+| ![Photo viewer with the Caption This form: name, album, location, tags and AI tag suggestions](docs/screenshots/photo-viewer.jpg) | ![My Snow Roll on a phone, with the bottom tab bar](docs/screenshots/phone.jpg) |
+
+| Tag folders ("Tag, You're It") |
+| --- |
+| ![Tag folders: one tile per tag used on two or more photos](docs/screenshots/tag-folders.jpg) |
 
 Sample photos only: some are AI-generated, some are public domain, and some are the
 family's own. See [docs/screenshots/CREDITS.md](docs/screenshots/CREDITS.md).
@@ -24,7 +28,7 @@ family's own. See [docs/screenshots/CREDITS.md](docs/screenshots/CREDITS.md).
 
 - Sign-in through **Amazon Cognito** (managed login, MFA, password recovery; invite-only).
   PictoHarbor never sees passwords.
-- Every user gets **My Library** (private) and membership in **The Snow Globe** (shared).
+- Every user gets **My Snow Roll** (their private library) and membership in **The Snow Globe** (shared).
 - Resumable uploads straight from the browser to **private photo storage** (Garage when
   self-hosted, or Amazon S3; up to 100 MB per
   photo): progress bars, pause and resume, automatic retries, and duplicates skipped before
@@ -41,20 +45,41 @@ family's own. See [docs/screenshots/CREDITS.md](docs/screenshots/CREDITS.md).
 - Photos are sorted into 14 everyday categories: People, Cats, Dogs, Other animals,
   Cars & vehicles, Nature, Places & travel, Parties & holidays, Sports & games, Food,
   Home & things, Art & crafts, Documents & screenshots, and Everything else.
-- A familiar photo-library layout like Apple Photos, Google Photos, Flickr and Lightroom:
-  a sidebar for My Library, The Snow Globe, albums, Review and Trash (a bottom tab bar on
-  phones); photos grouped by month in a justified grid that keeps each photo's shape;
-  category filter chips under the search box; and a full-screen viewer with an info panel,
-  arrow-key navigation and tags you can tap to search. Light and dark themes follow your
-  device, or pick one in the sidebar.
-- Review: approve (rename the display name, file into a collection) or reject. Originals
-  are never renamed or changed.
-- Search by filename, description, tags, visible text and category. The web app also filters
-  by category, album, Review (waiting for a decision) and Trash.
+- A familiar photo-library layout like Apple Photos, Google Photos, Flickr and Lightroom,
+  with punny names (see the decoder below): a sidebar for your libraries, albums, tag
+  folders and Recently Regretted (a bottom tab bar on phones); photos grouped by month in a
+  justified grid that keeps each photo's shape; category filter chips; and a full-screen
+  viewer with arrow-key navigation. Square-cornered buttons. Light and dark themes follow
+  your device, or pick one in the sidebar.
+- **No approval step.** Photos appear as soon as the AI has looked at them, named after
+  what's in them. Originals are never renamed or changed.
+- **Caption This** on every photo: change its name, add it to an album, type where it was
+  taken, and add tags. The AI suggests tags you can add with one tap; you choose the real ones.
+- **Tag folders:** any tag used on two or more photos gets its own folder ("Tag, You're It").
+- Search by filename, description, tags (yours and the AI's ideas), location, visible text
+  and category.
 - Share your photos to The Snow Globe, or remove them again (your original is kept).
-- **Trash → Delete forever** to free storage. Nothing is ever deleted automatically.
+- **Recently Regretted (Trash) → Delete forever** to free storage. Nothing is ever deleted automatically.
 - Account deletion (`POST /api/me/delete`, API only for now) removes everything the user
   uploaded. An admin then removes the person's login in Cognito (to be automated later).
+
+## Name decoder
+
+PictoHarbor's names are friendly jabs at Apple Photos and Google Photos. Every one keeps an
+icon or a plain word beside it.
+
+| In PictoHarbor | Plain meaning | The joke |
+| --- | --- | --- |
+| My Snow Roll | Your private library | Apple's "Camera Roll", plus the Snow family |
+| The Snow Globe | The shared family library | Everyone's in it |
+| Recollections | Albums | Google Photos calls albums "Collections" |
+| Tag, You're It | Tag folders | Tag a photo, and it's "it" |
+| Recently Regretted | Trash | Apple's "Recently Deleted" |
+| Say Cheese | Upload | What you say before the photo |
+| Caption This | Edit a photo's name, album, location and tags | The internet's favorite game |
+| Developing | Still being processed | Like film in a darkroom |
+| Daylight / Darkroom / Auto exposure | Light / dark / match-device theme | Camera settings |
+| "Search like it's Google (it isn't)" | Search box | It really isn't |
 
 ## Photo storage
 
@@ -96,9 +121,9 @@ Garage differences are listed in [SELF_HOSTING.md](SELF_HOSTING.md).
 |---|---|---|
 | See photos | Owner only | Every family member |
 | Upload | Owner | Every family member |
-| Approve, reject, rename, retry AI | Owner | The photo's uploader, or a family admin |
+| Caption This (name, location, album, tags), retry AI | Owner | The photo's uploader, or a family admin |
 | Add to a collection | Owner | Every family member |
-| Move to Trash / delete forever | Owner | The photo's uploader, or a family admin |
+| Move to Recently Regretted / delete forever | Owner | The photo's uploader, or a family admin |
 | Remove a shared photo from The Snow Globe | — | The person who shared it, the photo's owner, or a family admin |
 
 Family admins are the members of the Cognito group `pictoharbor-admins`. Anything you

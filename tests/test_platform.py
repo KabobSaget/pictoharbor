@@ -141,6 +141,15 @@ def test_cors_allows_only_configured_origin(client: TestClient) -> None:
     assert "access-control-allow-origin" not in bad.headers
 
 
+def test_cors_allows_patch_for_captions(client: TestClient) -> None:
+    preflight = client.options(
+        "/api/assets/00000000-0000-0000-0000-000000000000",
+        headers={"Origin": "http://localhost:5173", "Access-Control-Request-Method": "PATCH"},
+    )
+    assert preflight.status_code == 200
+    assert "PATCH" in preflight.headers["access-control-allow-methods"]
+
+
 def test_errors_do_not_leak_details(client: TestClient) -> None:
     response = client.get("/api/assets/not-a-uuid", headers={"Authorization": "Bearer x"})
     assert response.status_code in {401, 422}

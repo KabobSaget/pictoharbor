@@ -26,8 +26,11 @@ describe("Thumb", () => {
     expect(open).toHaveBeenCalledOnce();
   });
 
-  it("marks photos that need review", () => {
+  it("marks photos that are still developing, and nothing else needs a badge", () => {
+    render(<Thumb asset={{ ...asset, status: "queued" }} onOpen={vi.fn()} />);
+    expect(screen.getByRole("button", { name: "Open 2024-07-04_Max.jpg (Developing)" })).toBeTruthy();
+    cleanup();
     render(<Thumb asset={{ ...asset, status: "ready_for_review" }} onOpen={vi.fn()} />);
-    expect(screen.getByRole("button", { name: "Open 2024-07-04_Max.jpg (Review)" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Open 2024-07-04_Max.jpg" })).toBeTruthy();
   });
 });

@@ -10,16 +10,16 @@ PictoHarbor uses **PostgreSQL 16** with **SQLAlchemy 2.x** models (`app/db/model
 | `users` | One row per Cognito user: internal UUID ↔ Cognito `sub`, email, admin flag, deletion time |
 | `libraries` | Personal libraries (one per user) and the single family library, The Snow Globe |
 | `library_members` | Who belongs to which library, with role `owner`, `admin` or `member` |
-| `assets` | Photos: owning library, uploader, original and display filenames, storage key, SHA-256, status, trash time |
+| `assets` | Photos: owning library, uploader, original and display filenames, storage key, SHA-256, status, location (typed by people; added by `0005`), trash time |
 | `asset_metadata` | EXIF capture time, camera, dimensions, selected EXIF fields |
 | `ai_analyses` | Every AI run: provider, model, prompt version, description, tags, visible text, confidence, errors |
 | `categories` | The fixed category list: People, Cats, Dogs, Other animals, Cars & vehicles, Nature, Places & travel, Parties & holidays, Sports & games, Food, Home & things, Art & crafts, Documents & screenshots, Everything else (seeded by `0001`, renamed by `0004`) |
-| `tags`, `asset_tags` | Per-library tags and which photos carry them (`ai` or `user`) |
+| `tags`, `asset_tags` | Per-library tags and which photos carry them. Since 0.8.0 people choose tags (`user`); the AI's ideas stay in `ai_analyses.tags` as suggestions. Older rows may say `ai` |
 | `collections`, `collection_assets` | Per-library collections and their photos |
 | `library_shares` | Photos shared from a personal library into The Snow Globe |
 | `naming_presets` | Filename patterns per library (default `{date}_{subject}`) |
 | `filename_suggestions` | Suggested names per analysis |
-| `review_actions` | Every approve / reject, by whom |
+| `review_actions` | Approve / reject decisions from before 0.8.0 (photos no longer need approval) |
 | `audit_events` | Security-relevant actions (never tokens or image data) |
 | `upload_sessions` | Resumable uploads to S3: who, which library, file size and SHA-256, part size, status, expiry (Phase 3) |
 | `upload_parts` | The SHA-256 of each upload part, signed into its S3 upload link (Phase 3) |

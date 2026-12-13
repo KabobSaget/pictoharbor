@@ -47,7 +47,7 @@ describe("formatting", () => {
   it("labels statuses", () => {
     expect(statusLabel("ready_for_review")).toBe("Ready for review");
     expect(statusLabel("something_new")).toBe("something new");
-    expect(statusLabel("queued")).toBe("Processing");
+    expect(statusLabel("queued")).toBe("Developing…");
     expect(statusLabel("invalid_image")).toBe("Not a valid image");
   });
 });

@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 
+import { WORDS } from "./words";
+
 export type ThemeChoice = "auto" | "light" | "dark";
 const KEY = "pictoharbor-theme";
 
@@ -29,8 +31,16 @@ export function useTheme(): [ThemeChoice, (choice: ThemeChoice) => void] {
 }
 
 export const NEXT_THEME: Record<ThemeChoice, ThemeChoice> = { auto: "light", light: "dark", dark: "auto" };
+/** Shown on the theme button: "Theme:" keeps the meaning plain, the pun names the choice. */
 export const THEME_LABEL: Record<ThemeChoice, string> = {
-  auto: "Theme: match device",
-  light: "Theme: light",
-  dark: "Theme: dark",
+  auto: `Theme: ${WORDS.themeAuto}`,
+  light: `Theme: ${WORDS.themeLight}`,
+  dark: `Theme: ${WORDS.themeDark}`,
+};
+
+/** A plain explanation of each choice, for tooltips. */
+export const THEME_HINT: Record<ThemeChoice, string> = {
+  auto: "Matches your device's light or dark setting",
+  light: "Light theme",
+  dark: "Dark theme",
 };

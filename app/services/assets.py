@@ -304,7 +304,7 @@ def label(
 
 
 def tag_folders(db: Session, storage: S3Storage | None, access: LibraryAccess, ttl: int = 300) -> list[dict[str, Any]]:
-    """Tags used on at least TAG_FOLDER_MIN visible photos here, most-used first, with a cover photo."""
+    """Tags used on at least TAG_FOLDER_MIN visible photos here, most-used first, each with a cover photo."""
     visible = _assets_in_library(access.library.id).where(Asset.trashed_at.is_(None)).subquery()
     rows = db.execute(
         select(Tag.name, func.count(func.distinct(AssetTag.asset_id)).label("n"))
@@ -315,20 +315,23 @@ def tag_folders(db: Session, storage: S3Storage | None, access: LibraryAccess, t
         .order_by(func.count(func.distinct(AssetTag.asset_id)).desc(), Tag.name)
     ).all()
     folders: list[dict[str, Any]] = []
+    used: set[uuid.UUID] = set()  # give each folder a different cover photo when possible
     for name, count in rows:
         cover = None
         if storage is not None:
-            newest = db.scalar(
+            newest = db.scalars(
                 select(Asset)
                 .where(
                     Asset.id.in_(select(visible.c.id)),
                     exists().where(AssetTag.asset_id == Asset.id, AssetTag.tag_id == Tag.id, Tag.name == name),
                 )
                 .order_by(Asset.created_at.desc(), Asset.id)
-                .limit(1)
-            )
-            if newest is not None:
-                cover = view_links(db, storage, newest, ttl)["thumbnail_url"]
+                .limit(TAG_FOLDER_MIN + 8)
+            ).all()
+            pick = next((a for a in newest if a.id not in used), newest[0] if newest else None)
+            if pick is not None:
+                used.add(pick.id)
+                cover = view_links(db, storage, pick, ttl)["thumbnail_url"]
         folders.append({"name": name, "count": count, "cover_url": cover})
     return folders
 

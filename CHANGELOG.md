@@ -1,5 +1,42 @@
 # Changelog
 
+## 0.8.0 — Captions, tag folders and puns (2026-12-13)
+
+Photos no longer wait for approval, every photo gets a Caption This form, and the app
+picks up punny names that tease Apple Photos and Google Photos.
+
+### Added
+- **Caption This** in the photo viewer: name, album (pick one or type a new one), location
+  and tags, saved together with one button.
+- **Tags you type.** The AI's tag ideas show as one-tap suggestions ("The AI suggests") and
+  are no longer added automatically.
+- **Tag folders ("Tag, You're It"):** any tag on two or more photos gets a folder in the
+  sidebar and on its own page, with a cover photo (a different one per folder when possible).
+  Tapping a tag in the viewer opens its folder.
+- Location is searchable, and so are the AI's suggested tags.
+- API: `PATCH /api/assets/{id}` (name, location, album, tags), `GET /api/libraries/{id}/tags`
+  and a `tag` filter on `GET /api/libraries/{id}/assets`. Photos now include `location` and
+  `suggested_tags`.
+- Database migration `0005`: adds `assets.location` and approves every photo that was
+  waiting for review.
+- Punny names, with a decoder table in the README: My Snow Roll, Recollections (albums),
+  Tag, You're It, Recently Regretted (Trash), Say Cheese (upload), Developing,
+  Daylight / Darkroom / Auto exposure, and "Search like it's Google (it isn't)".
+- Tests: 124 backend, 42 frontend (captions, tags, tag folders, the migration, and the
+  browser rule that allows PATCH).
+
+### Changed
+- **No approval step.** Photos appear as soon as the AI has looked at them, named with its
+  suggestion (unless someone already renamed them). Originals are never changed.
+- Square-cornered buttons, chips, fields and panels (3–4 px corners) for a sharper, more
+  formal look.
+- The API's browser rules (CORS) now allow `PATCH`, which Caption This needs.
+- App version 0.8.0 (API and web app). Also fixed `frontend/package-lock.json`, which still said 0.6.0.
+
+### Removed
+- The Review page, the Review tab and the Approve / Reject buttons. (The old
+  `POST /api/assets/{id}/decision` endpoint still works for scripts.)
+
 ## 0.7.0 — Photo-library look (2026-12-13)
 
 Replaces the playful 0.6.0 design with a calmer layout modeled on Apple Photos, Google Photos,
