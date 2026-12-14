@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.1 — MIT License (2026-12-14)
+
+### Added
+- MIT License ([LICENSE](LICENSE)), the same license Fore Less uses. The README's
+  License section now explains that it covers the code only, not anyone's photos.
+- `pyproject.toml` lists the license (`license = "MIT"`).
+
 ## 0.8.0 — Captions, tag folders and puns (2026-12-13)
 
 Photos no longer wait for approval, every photo gets a Caption This form, and the app
