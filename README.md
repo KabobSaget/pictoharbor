@@ -193,4 +193,9 @@ GitHub Actions and Docker dependencies up to date.
 
 ## License
 
-Private project. Add an explicit license before distributing.
+The PictoHarbor source code is released under the [MIT License](LICENSE).
+
+The license covers the code only. Photos, videos and captions stored in a running
+PictoHarbor library belong to the people who uploaded them and are not part of this
+repository. The sample screenshots in `docs/screenshots/` keep the licenses listed in
+[CREDITS.md](docs/screenshots/CREDITS.md).
