@@ -6,6 +6,12 @@
 - MIT License ([LICENSE](LICENSE)), the same license Fore Less uses. The README's
   License section now explains that it covers the code only, not anyone's photos.
 - `pyproject.toml` lists the license (`license = "MIT"`).
+- A test (`tests/test_version.py`) that fails if the version number in the API,
+  `pyproject.toml` or the frontend package files doesn't match this change log.
+
+### Fixed
+- Version numbers now agree everywhere at 0.8.1. `pyproject.toml` still said 0.2.0, and
+  the API and frontend said 0.8.0.
 
 ## 0.8.0 — Captions, tag folders and puns (2026-12-13)
 
