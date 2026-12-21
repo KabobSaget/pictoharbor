@@ -83,7 +83,7 @@ services:
     # Routes (set in the Cloudflare dashboard): pictoharbor-api.<domain> -> http://api:8000 and
     # pictoharbor-files.<domain> -> http://garage:3900. One level only: Cloudflare's free certificate
     # covers first-level subdomains, so api.pictoharbor.<domain> would fail.
-    image: cloudflare/cloudflared:2026.12.0
+    image: cloudflare/cloudflared:2026.12.2
     command: ["tunnel", "--no-autoupdate", "run"]
     environment:
       TUNNEL_TOKEN: ${TUNNEL_TOKEN:?add your Cloudflare Tunnel token to .env}
