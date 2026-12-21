@@ -62,7 +62,7 @@ services:
 
   ollama:
     # Local AI model server. Models are downloaded once into the ollama volume.
-    image: ollama/ollama:0.40.21
+    image: ollama/ollama:0.40.23
     volumes:
       - ${DATA_DIR:-./data}/ollama:/root/.ollama
     restart: unless-stopped
