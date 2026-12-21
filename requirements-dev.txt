@@ -1,8 +1,8 @@
 -r requirements.txt
 pytest==9.2.0
-ruff==0.17.7
-mypy==2.4.1
+ruff==0.17.8
+mypy==2.5.0
 moto[s3,server]==5.2.7
 pip-audit==2.10.1
-PyYAML==6.0.4
+PyYAML==6.0.5
 types-PyYAML==6.0.12.20261206
